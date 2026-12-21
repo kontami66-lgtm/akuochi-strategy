@@ -51,16 +51,36 @@ export interface TownState {
   credit: number;
 }
 
-export interface BattleSummary {
+export interface BattleUnit {
+  type: UnitType;
+  hp: number;
+  maxHp: number;
+  /** 出身の町。生存者はここへ戻る。味方は null。 */
+  origin: string | null;
+  escaped: boolean;
+}
+
+/** 戦闘の永続状態。座標などの一時状態（BattleSim）はセーブしない。 */
+export interface Battle {
   id: string;
   type: 'invasion' | 'defense';
   townId: string | null;
   policy: Policy;
   allyIds: string[];
   enemyIds: string[];
+  /** 療養中で出撃しなかった敵ヒロイン。町制圧時に確保判定する。 */
+  restingIds: string[];
+  allyUnits: BattleUnit[];
+  enemyUnits: BattleUnit[];
+  allyMax: number;
+  enemyMax: number;
+  /** 開戦時の戦力（残存率の分母）。 */
+  str0: [number, number] | null;
+  breakE: number;
   time: number;
   retreating: 'ally' | 'enemy' | null;
   done: boolean;
+  log: string[];
 }
 
 export interface GameState {
@@ -75,7 +95,8 @@ export interface GameState {
   heroines: Record<string, Heroine>;
   prisonQueue: string[];
   facilities: Record<FacilityId, number>;
-  battles: BattleSummary[];
+  battles: Battle[];
+  lastBattleLog: string[];
   raidTimer: number;
   raidCount: number;
   defensePolicy: Policy;

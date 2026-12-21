@@ -39,6 +39,7 @@ export function newGame(meta: MetaState): GameState {
     prisonQueue: [],
     facilities: { workshop: 0, barracks: 0, manafurnace: 0, defense: 0, infirmary: 0, training: 0 },
     battles: [],
+    lastBattleLog: [],
     raidTimer: BALANCE.raid.firstAt,
     raidCount: 0,
     defensePolicy: 'normal',

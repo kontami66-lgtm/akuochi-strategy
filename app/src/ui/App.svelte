@@ -6,11 +6,24 @@
   import type { FacilityId, GameState, MetaState, RaceId, Role } from '../domain/types';
   import { createRng } from '../engine/rng';
   import { tick } from '../engine/tick';
+  import {
+    BH, BW, SDT, aliveUnits, bodyHp, createSim, invadable, recommended,
+    retreatBattle, startInvasion, stepBattle, unitSummary, type BattleSim,
+  } from '../battle/battle';
+  import { UNIT_TYPES, townDef } from '../data/defs';
+  import type { Policy } from '../domain/types';
   import { clearSave, loadGame, saveGame } from '../save/save';
 
   let meta = $state<MetaState>(newMeta());
   let game = $state<GameState>(newGame(meta));
-  let tab = $state<'map' | 'heroines' | 'prison'>('map');
+  let tab = $state<'map' | 'heroines' | 'prison' | 'battle'>('map');
+  let selectedTown = $state('t11');
+  let scale = $state(60);
+  let policy = $state<Policy>('capture');
+  let picked = $state<string[] | null>(null);
+  let battleId = $state<string | null>(null);
+  const sims = new Map<string, BattleSim>();
+  let canvas = $state<HTMLCanvasElement | null>(null);
   let speed = $state(1);
   let paused = $state(false);
   const rng = createRng();
@@ -24,7 +37,27 @@
       for (let i = 0; i < speed; i++) tick(game, meta, rng);
     }, 1000);
     const saver = setInterval(() => saveGame({ game, meta }).catch(() => {}), 5000);
-    return () => { clearInterval(timer); clearInterval(saver); };
+    let last = performance.now();
+    let acc = 0;
+    const phys = setInterval(() => {
+      const now = performance.now();
+      const dt = Math.min(1, (now - last) / 1000);
+      last = now;
+      if (paused || game.over) return;
+      acc += dt * speed;
+      let n = 0;
+      while (acc >= SDT && n < 40) {
+        for (const b of game.battles) {
+          if (!sims.has(b.id)) sims.set(b.id, createSim(game, meta, b));
+          stepBattle(game, meta, b, sims.get(b.id)!, rng);
+        }
+        acc -= SDT;
+        n++;
+      }
+      if (acc > SDT * 40) acc = 0;
+      drawBattle();
+    }, 33);
+    return () => { clearInterval(timer); clearInterval(saver); clearInterval(phys); };
   });
 
   const save = () => saveGame({ game, meta }).catch(() => {});
@@ -35,12 +68,74 @@
     game = newGame(meta);
     save();
   }
+  const currentBattle = () => game.battles.find((b) => b.id === battleId) ?? game.battles[0];
+  function invade() {
+    const b = startInvasion(game, selectedTown, scale, policy, picked ?? recommended(game, scale), rng);
+    if (b) {
+      battleId = b.id;
+      picked = null;
+      tab = 'battle';
+      save();
+    } else {
+      alert('兵力が足りない（最低10体必要）');
+    }
+  }
+  function togglePick(id: string) {
+    const cur = (picked ?? recommended(game, scale)).slice();
+    const i = cur.indexOf(id);
+    if (i >= 0) cur.splice(i, 1); else cur.push(id);
+    picked = cur;
+  }
+  function drawBattle() {
+    const b = currentBattle();
+    if (!canvas || !b) return;
+    if (!sims.has(b.id)) sims.set(b.id, createSim(game, meta, b));
+    const sim = sims.get(b.id)!;
+    const ctx = canvas.getContext('2d')!;
+    const k = canvas.width / BW;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    for (const o of sim.bodies) {
+      if (bodyHp(game, o) <= 0) continue;
+      const x = o.x * k;
+      const y = o.y * k;
+      if (o.kind === 'mob') {
+        ctx.globalAlpha = 0.4 + 0.6 * Math.max(0, Math.min(1, o.unit!.hp / o.unit!.maxHp));
+        ctx.fillStyle = o.fl > 0 ? '#fff' : UNIT_TYPES[o.unit!.type].color;
+        ctx.beginPath(); ctx.arc(x, y, o.r * k, 0, 7); ctx.fill();
+      } else {
+        ctx.globalAlpha = 1;
+        if (o.kind === 'heroine' && o.duel && o.dt > 0) {
+          const p = sim.bodies.find((q) => q.heroineId === o.duel);
+          if (p) {
+            ctx.strokeStyle = '#f2c96b'; ctx.lineWidth = 2.5;
+            ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(p.x * k, p.y * k); ctx.stroke();
+          }
+        }
+        ctx.fillStyle = o.fl > 0 ? '#fff' : o.kind === 'demon' ? '#ef6a7a' : o.side === 0 ? '#b388ff' : '#f2c96b';
+        ctx.beginPath(); ctx.arc(x, y, o.r * k, 0, 7); ctx.fill();
+        ctx.strokeStyle = '#f0e9f7'; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.fillStyle = '#14101d';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(o.kind === 'demon' ? '魔' : heroineDef(o.heroineId!).name[0], x, y + 4);
+        if (o.kind === 'heroine') {
+          const h = game.heroines[o.heroineId!];
+          const q = Math.max(0, Math.min(1, h.hp / h.maxHp));
+          ctx.fillStyle = '#120d1c'; ctx.fillRect(x - 14, y - o.r * k - 8, 28, 5);
+          ctx.fillStyle = q < 0.25 ? '#ef6a7a' : '#7fd6a4';
+          ctx.fillRect(x - 14, y - o.r * k - 8, 28 * q, 5);
+          if (o.fleeing) { ctx.fillStyle = '#fff'; ctx.fillText('退', x, y - o.r * k - 11); }
+        }
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
   const roleList = Object.keys(ROLES) as Role[];
   const raceList = Object.keys(RACES) as RaceId[];
 </script>
 
 <header>
-  <h1>魔王復活 <span>作り直し版 v0.1 — 経営フェーズ</span></h1>
+  <h1>魔王復活 <span>作り直し版 v0.2 — 戦闘フェーズ</span></h1>
   <div class="res">
     <b>🔮 魔力 {Math.floor(game.magic)}</b>
     <b>🧱 資材 {Math.floor(game.material)}</b>
@@ -62,6 +157,7 @@
   <button class:on={tab === 'map'} onclick={() => (tab = 'map')}>地図・施設</button>
   <button class:on={tab === 'heroines'} onclick={() => (tab = 'heroines')}>ヒロイン（{allies(game).length}）</button>
   <button class:on={tab === 'prison'} onclick={() => (tab = 'prison')}>牢獄（{prisoners(game).length}）</button>
+  <button class:on={tab === 'battle'} onclick={() => (tab = 'battle')}>戦闘（{game.battles.length}）</button>
 </nav>
 
 <main>
@@ -69,14 +165,51 @@
     <div class="map">
       <div class="castle" style="left:8%;top:50%"><div class="ic">🏰</div>魔王城</div>
       {#each TOWN_DEFS as t}
-        <div class="town" class:owned={game.towns[t.id].owned} style="left:{t.x}%;top:{t.y}%">
+        <button class="town" class:owned={game.towns[t.id].owned} class:sel={selectedTown === t.id}
+          style="left:{t.x}%;top:{t.y}%" onclick={() => { selectedTown = t.id; picked = null; }}>
           <div class="ic">{game.towns[t.id].owned ? '🏴' : '🏘'}</div>
           {t.name}<br>
           <span class="muted">守備 {poolTotal(game.towns[t.id].pool)}</span>
-        </div>
+        </button>
       {/each}
     </div>
-    <p class="muted">侵攻・戦闘は次フェーズで実装します。</p>
+    {#if !game.towns[selectedTown].owned}
+      <div class="panel">
+        <h3>{townDef(selectedTown).name}へ侵攻</h3>
+        <p class="muted">
+          守備 {poolTotal(game.towns[selectedTown].pool)}体
+          {#each Object.values(game.heroines).filter((h) => h.kind === 'enemy' && h.townId === selectedTown) as h}
+            ・{heroineDef(h.id).name}（{heroineDef(h.id).job}）
+          {/each}
+        </p>
+        <label class="muted">進行戦力 {scale}%（{Math.floor(poolTotal(game.troopPool) * scale / 100)}体）</label>
+        <input type="range" min="10" max="100" step="10" bind:value={scale} onchange={() => (picked = null)} style="width:100%">
+        <div class="row">
+          <button class:on={policy === 'capture'} onclick={() => (policy = 'capture')}>捕獲優先</button>
+          <button class:on={policy === 'normal'} onclick={() => (policy = 'normal')}>通常</button>
+          <span class="muted">方針は作戦開始時に決定（戦闘中は変更できない）</span>
+        </div>
+        {#if allies(game).filter(invadable).length}
+          <p class="muted">参加ヒロイン（おすすめ編成済み、タップで入れ替え）</p>
+          <div class="row">
+            {#each allies(game).filter(invadable) as h}
+              <button class:on={(picked ?? recommended(game, scale)).includes(h.id)} onclick={() => togglePick(h.id)}>
+                {heroineDef(h.id).name}
+              </button>
+            {/each}
+          </div>
+        {/if}
+        <button class="primary" style="margin-top:8px" onclick={invade}>侵攻開始</button>
+      </div>
+    {/if}
+    <div class="panel">
+      <h3>魔王城防衛の方針</h3>
+      <div class="row">
+        <button class:on={game.defensePolicy === 'capture'} onclick={() => { game.defensePolicy = 'capture'; save(); }}>捕獲優先</button>
+        <button class:on={game.defensePolicy === 'normal'} onclick={() => { game.defensePolicy = 'normal'; save(); }}>通常</button>
+        <span class="muted">城勤務の子が防衛戦に参加します。襲撃まで{game.raidTimer}秒。</span>
+      </div>
+    </div>
     <div class="grid">
       {#each FACILITY_PRIORITY as k}
         {@const cost = facilityCost(game, k)}
@@ -97,7 +230,7 @@
       <span class="muted">押した時だけ、得意分野を見て割り振り直します。手動配置と訓練は固定。</span>
     </div>
     {#if allies(game).length === 0}
-      <p class="muted">まだ眷属がいません。戦闘でヒロインを捕らえて悪堕ちさせましょう（戦闘は次フェーズ）。</p>
+      <p class="muted">まだ眷属がいません。地図から町へ侵攻してヒロインを捕らえましょう。</p>
     {/if}
     <div class="grid">
       {#each allies(game) as h}
@@ -144,6 +277,61 @@
     </div>
   {/if}
 
+  {#if tab === 'battle'}
+    {#if game.battles.length}
+      <div class="row" style="margin-bottom:10px">
+        {#each game.battles as b}
+          <button class:on={currentBattle()?.id === b.id} onclick={() => (battleId = b.id)}>
+            {b.type === 'defense' ? '🛡 魔王城防衛' : `🏴 ${townDef(b.townId!).name}攻略`}
+          </button>
+        {/each}
+      </div>
+      {#if currentBattle()}
+        {@const b = currentBattle()!}
+        <div class="panel">
+          <canvas bind:this={canvas} width={BW} height={BH}
+            style="width:100%;aspect-ratio:2/1;background:#171126;border:1px solid #45365e;border-radius:10px"></canvas>
+          <p class="muted">左：魔族軍／右：人類軍。攻め側が前進し、守り側は受け止める。大きい丸はヒロイン（金の線＝一騎打ち）。逃げる側は追う側より少し遅く、攻撃を受けると足が止まる。</p>
+          <div class="vs">
+            <div>
+              <h3>魔族軍 <span class="tag">{b.policy === 'capture' ? '捕獲優先' : '通常'}</span></h3>
+              <p class="muted">{unitSummary(b, 0)}（計{aliveUnits(b, 0).length}体）</p>
+              {#each b.allyIds as id}
+                <p class="muted">{heroineDef(id).name} HP {Math.ceil(game.heroines[id].hp)}/{game.heroines[id].maxHp}</p>
+              {/each}
+              {#if b.type === 'defense'}<p class="muted">魔王 HP {Math.ceil(game.demonHp)}/{demonKingMax(meta)}</p>{/if}
+            </div>
+            <div>
+              <h3>人類軍</h3>
+              <p class="muted">{unitSummary(b, 1)}（計{aliveUnits(b, 1).length}体）</p>
+              {#each b.enemyIds as id}
+                <p class="muted">{heroineDef(id).name} HP {Math.ceil(game.heroines[id].hp)}/{game.heroines[id].maxHp}</p>
+              {/each}
+            </div>
+          </div>
+          <div class="row" style="margin-top:10px">
+            {#if b.type === 'invasion'}
+              <button class="danger" disabled={!!b.retreating} onclick={() => { retreatBattle(game, b.id); save(); }}>撤退</button>
+            {:else}
+              <span class="muted">魔王城防衛は撤退できない</span>
+            {/if}
+          </div>
+          <div class="log" style="margin-top:10px">
+            {#each b.log as l}<div>{l}</div>{/each}
+          </div>
+        </div>
+      {/if}
+    {:else}
+      <div class="panel">
+        <p class="muted">進行中の戦闘はありません。地図から町を選んで侵攻しましょう。</p>
+        {#if game.lastBattleLog.length}
+          <h3>直近の戦闘記録</h3>
+          <div class="log">{#each game.lastBattleLog as l}<div>{l}</div>{/each}</div>
+        {/if}
+      </div>
+    {/if}
+  {/if}
+
   <div class="panel">
     <h3>出来事</h3>
     <div class="log">
@@ -169,6 +357,9 @@
   .panel { background: #211a30; border: 1px solid #45365e; border-radius: 12px; padding: 12px; margin-top: 12px; }
   .muted { color: #b8a9cc; font-size: 13px; }
   .map { position: relative; height: 420px; background: linear-gradient(160deg, #241a38, #191226 60%, #201631); border: 1px solid #45365e; border-radius: 12px; overflow: hidden; }
+  .town.sel { outline: 2px solid #f2c96b; }
+  .vs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  button.danger { background: #6e2432; border-color: #ef6a7a; }
   .town { position: absolute; transform: translate(-50%, -50%); width: 74px; text-align: center; background: rgba(33,26,48,.92); border: 1px solid #45365e; border-radius: 10px; padding: 5px 2px; font-size: 12px; }
   .town.owned { border-color: #b388ff; background: rgba(74,48,128,.95); }
   .town .ic { font-size: 18px; line-height: 1; }

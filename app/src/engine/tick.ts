@@ -5,12 +5,15 @@ import {
   allies, clamp, facilityMult, hpRatio, log, ownedCount, poolTotal, prisoners, townRatios, troopCap,
 } from '../domain/state';
 import type { Ally, GameState, MetaState, Prisoner, UnitType } from '../domain/types';
+import { battleSecond, startRaid } from '../battle/battle';
+import { WAVE_PATTERN } from '../data/defs';
+import { gainExp } from './growth';
 import type { Rng } from './rng';
 
 /**
  * 1tick = 1秒。処理順はここに固定する：
  * 療養の出入り → 収入 → 兵の生産・守備回復 → 成長と回復 → 悪堕ち → 訓練
- * （工作・襲撃・戦闘は次フェーズでこの順序の中に組み込む）
+ * → 襲撃タイマー → 戦闘の1秒判定（工作は次フェーズ）
  */
 export function tick(g: GameState, meta: MetaState, rng: Rng): void {
   if (g.over) return;
@@ -46,6 +49,15 @@ export function tick(g: GameState, meta: MetaState, rng: Rng): void {
 
   prisonTick(g, meta, rng);
   trainingTick(g, fm.training, rng);
+
+  if (!g.battles.some((b) => b.type === 'defense')) {
+    g.raidTimer--;
+    if (g.raidTimer <= 0) {
+      startRaid(g, rng);
+      g.raidTimer = WAVE_PATTERN[g.raidCount % WAVE_PATTERN.length].interval;
+    }
+  }
+  for (const b of [...g.battles]) battleSecond(g, meta, b, rng);
 }
 
 /** 勝手な再編成はしない。療養への移動と回復後の復帰だけ行う。 */
@@ -113,21 +125,6 @@ function recoverTowns(g: GameState, rng: Rng): void {
       ts.pool[ut] = (ts.pool[ut] ?? 0) + 1;
     }
   }
-}
-
-export function gainExp(g: GameState, h: Ally, amount: number, rng: Rng): void {
-  h.exp += amount;
-  const need = h.level * BALANCE.exp.needPerLv;
-  if (h.exp < need) return;
-  h.exp -= need;
-  h.level++;
-  const raceStat = RACES[h.race].stat;
-  for (const k of Object.keys(h.stats) as (keyof typeof h.stats)[]) {
-    if (k === raceStat || rng.chance(BALANCE.exp.otherStatChance)) h.stats[k]++;
-  }
-  h.maxHp += 5;
-  h.hp = Math.min(h.maxHp, h.hp + 5);
-  log(g, `⬆ ${heroineDef(h.id).name}がLv${h.level}になった`);
 }
 
 function corruptionResistance(g: GameState, h: Prisoner): number {
