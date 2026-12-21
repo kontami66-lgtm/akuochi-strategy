@@ -314,8 +314,6 @@
         </div>
       {/each}
     </div>
-  {/if}
-
   {:else if tab === 'battle'}
     {#if game.battles.length}
       <div class="row" style="margin-bottom:10px">
