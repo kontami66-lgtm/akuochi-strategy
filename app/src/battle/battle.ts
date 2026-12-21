@@ -53,6 +53,7 @@ export interface Body {
 
 export interface BattleSim {
   bodies: Body[];
+  step: number;
   defLineX: number;
   holdLogged: Set<string>;
 }
@@ -219,6 +220,7 @@ export function retreatBattle(g: GameState, battleId: string): void {
 export function createSim(g: GameState, meta: MetaState, b: Battle): BattleSim {
   const sim: BattleSim = {
     bodies: [],
+    step: 0,
     defLineX: b.type === 'invasion' ? BW / 2 + 90 : BW / 2 - 90,
     holdLogged: new Set(),
   };
@@ -460,6 +462,7 @@ export function stepBattle(
   g: GameState, meta: MetaState, b: Battle, sim: BattleSim, rng: Rng,
 ): void {
   if (b.done || g.over) return;
+  sim.step++;
   const A = sim.bodies.filter((o) => bodyHp(g, o) > 0 && !(o.unit?.escaped));
   const rt = [b.retreating === 'ally', b.retreating === 'enemy'];
   const aura = [
@@ -507,9 +510,13 @@ export function stepBattle(
     }
 
     // 一番近い敵へまっすぐ向かう。待機位置や受け止めラインは持たない。
-    let best: Body | null = null;
+    // 狙いの再計算は数ステップに1回（相手が倒れたら即時）。
+    let best: Body | null = u.target;
     let bd = 1e18;
-    for (const v of foes[u.side]) {
+    const retarget = !best || bodyHp(g, best) <= 0 || best.unit?.escaped || sim.step % 5 === 0;
+    if (retarget) {
+      best = null;
+      for (const v of foes[u.side]) {
       if (bodyHp(g, v) <= 0 || v.unit?.escaped) continue;
       const ex = v.x - u.x;
       const ey = v.y - u.y;
@@ -518,15 +525,16 @@ export function stepBattle(
         if (u.kind === 'heroine' && v.kind === 'heroine') q *= 0.35;
         if (capture && u.side === 0 && v.kind === 'heroine' && v.side === 1) q *= 0.55;
       }
-      if (q < bd) { bd = q; best = v; }
+        if (q < bd) { bd = q; best = v; }
+      }
+      // 狙いをころころ変えない：今の相手が十分近ければ続ける
+      if (u.target && u.target !== best && bodyHp(g, u.target) > 0 && !u.target.unit?.escaped) {
+        const ex = u.target.x - u.x;
+        const ey = u.target.y - u.y;
+        if (ex * ex + ey * ey < bd * 1.7) best = u.target;
+      }
+      u.target = best;
     }
-    // 狙いをころころ変えない：今の相手が十分近ければ続ける
-    if (u.target && u.target !== best && bodyHp(g, u.target) > 0 && !u.target.unit?.escaped) {
-      const ex = u.target.x - u.x;
-      const ey = u.target.y - u.y;
-      if (ex * ex + ey * ey < bd * 1.7) best = u.target;
-    }
-    u.target = best;
 
     const sp0 = u.kind !== 'mob' ? V0 : V0 * clamp(u.speed / 1.45, 0.75, 1.15);
     let mx = dirx;
