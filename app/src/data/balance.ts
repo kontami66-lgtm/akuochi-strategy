@@ -44,7 +44,7 @@ export const BALANCE = {
     statGrowthPerLevel: 0.05, levelPerTown: 1.2,
     mobDamageScale: 0.42, // 雑兵→ヒロインのダメージ倍率
     mobTargetPreference: 0.8, // 味方雑兵が敵ヒロインを狙う優先度（小さいほど優先）
-    enemyFleeHpRatio: 0.4, // 敵ヒロインが単独で離脱し始めるHP割合
+    enemyFleeHpRatio: 0.3, // 敵ヒロインが単独で離脱し始めるHP割合
     enemyFleeStartRatio: 0.85, // 開戦時HPに対する割合も下回ったら離脱
     heroineFleeSpeed: 1.24, // 逃げるヒロインの速度倍率（追う雑兵より少し速い）
   },
