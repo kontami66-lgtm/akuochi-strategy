@@ -226,7 +226,7 @@
         <p class="muted">
           守備 {poolTotal(game.towns[selectedTown].pool)}体
           {#each Object.values(game.heroines).filter((h) => h.kind === 'enemy' && h.townId === selectedTown) as h}
-            ・{heroineDef(h.id).name}（{heroineDef(h.id).job}）
+            ・{heroineDef(h.id).name} Lv{h.level}（{heroineDef(h.id).job}）
           {/each}
         </p>
         <p class="muted">
@@ -374,7 +374,7 @@
               <h3>人類軍</h3>
               <p class="muted">{unitSummary(b, 1)}（計{aliveUnits(b, 1).length}体）</p>
               {#each b.enemyIds.filter((id) => game.heroines[id].hp > 0) as id}
-                <p class="muted">{heroineDef(id).name} HP {Math.ceil(game.heroines[id].hp)}/{game.heroines[id].maxHp}</p>
+                <p class="muted">{heroineDef(id).name} Lv{game.heroines[id].level} HP {Math.ceil(game.heroines[id].hp)}/{game.heroines[id].maxHp}</p>
               {/each}
             </div>
           </div>

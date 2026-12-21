@@ -28,7 +28,6 @@ const CHASE = 1.0;
 const AURA = 40;
 const DMG_SCALE = 1.1;
 const HH = 0.4; // ヒロイン同士のダメージ倍率
-const MH = 0.198; // 雑兵→ヒロインのダメージ倍率
 // 見た目の半径。実判定（押し合い・攻撃距離）は COLLISION_SCALE 倍でひとまわり大きい。
 const TYPE_R: Record<UnitType, number> = {
   goblin: 4.8, soldier: 4.8, orc: 6.0, knight: 6.0, ogre: 7.4, paladin: 7.4,
@@ -400,7 +399,7 @@ function hit(
     }
     dmg *= m;
   }
-  if (v.kind !== 'mob') dmg *= u.kind !== 'mob' ? HH : MH;
+  if (v.kind !== 'mob') dmg *= u.kind !== 'mob' ? HH : BALANCE.heroine.mobDamageScale;
   if (b.policy === 'capture' && u.side === 0 && v.side === 1) dmg *= v.kind !== 'mob' ? 0.88 : 0.96;
   v.fl = 0.1;
   // 攻撃を受けると足が止まる。撤退中は特に強く止まる。

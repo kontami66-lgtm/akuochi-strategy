@@ -37,6 +37,13 @@ export const BALANCE = {
     rosterFloorStep: 0.25,
   },
   allyDeathChance: 0.12,
+  // 敵ヒロインは町の進行度でレベルが決まり、能力値が伸びる。
+  // 序盤はゴブリンでも削れる硬さにし、後半ほど硬くなる。
+  heroine: {
+    hpBase: 30, hpPerMight: 1.5, hpPerLevel: 1.5,
+    statGrowthPerLevel: 0.05, levelPerTown: 1.2,
+    mobDamageScale: 0.42, // 雑兵→ヒロインのダメージ倍率
+  },
   raid: { firstAt: 200 },
   soulWeakenPer: 0.05,
   soulWeakenMin: 0.5,

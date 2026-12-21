@@ -1,6 +1,6 @@
 import { BALANCE } from '../data/balance';
 import { FACILITIES, HEROINE_DEFS, TOWN_DEFS, type TownDef } from '../data/defs';
-import type { Ally, FacilityId, GameState, Heroine, MetaState, Prisoner, UnitType } from './types';
+import type { Ally, FacilityId, GameState, Heroine, MetaState, Prisoner, Stats, UnitType } from './types';
 
 export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
@@ -50,14 +50,34 @@ export function newGame(meta: MetaState): GameState {
   for (const t of TOWN_DEFS) g.towns[t.id] = { owned: false, work: 0, pool: townPoolInit(t), credit: 0 };
   for (const d of HEROINE_DEFS) {
     const town = TOWN_DEFS.find((t) => t.heroines.includes(d.id))!;
-    const maxHp = 52 + d.stats.might * 2;
+    const init = enemyInit(d.id);
     g.heroines[d.id] = {
-      id: d.id, kind: 'enemy', townId: town.id, level: 1, exp: 0,
-      stats: { ...d.stats }, hp: maxHp, maxHp,
+      id: d.id, kind: 'enemy', townId: town.id, level: init.level, exp: 0,
+      stats: init.stats, hp: init.maxHp, maxHp: init.maxHp,
     };
   }
   log(g, '魔王が復活した。まずは近くの町を攻め、ヒロインを捕らえよう。');
   return g;
+}
+
+// 敵ヒロインの初期レベル・能力値・HP。後半の町ほど高レベルで強い。
+export function enemyInit(id: string): { level: number; stats: Stats; maxHp: number } {
+  const d = HEROINE_DEFS.find((x) => x.id === id)!;
+  const townIdx = TOWN_DEFS.findIndex((t) => t.heroines.includes(id));
+  const slot = TOWN_DEFS[townIdx].heroines.indexOf(id);
+  const level = 1 + Math.floor(townIdx * BALANCE.heroine.levelPerTown) + slot;
+  const growth = 1 + (level - 1) * BALANCE.heroine.statGrowthPerLevel;
+  const stats: Stats = {
+    might: Math.round(d.stats.might * growth),
+    magic: Math.round(d.stats.magic * growth),
+    command: Math.round(d.stats.command * growth),
+    skill: Math.round(d.stats.skill * growth),
+  };
+  const maxHp = Math.round(
+    BALANCE.heroine.hpBase + stats.might * BALANCE.heroine.hpPerMight
+    + level * BALANCE.heroine.hpPerLevel,
+  );
+  return { level, stats, maxHp };
 }
 
 export function log(g: GameState, msg: string): void {
