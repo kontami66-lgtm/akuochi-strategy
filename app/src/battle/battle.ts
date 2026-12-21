@@ -16,7 +16,7 @@ import type { Rng } from '../engine/rng';
  * 座標などの一時状態は BattleSim に持ち、セーブしない。
  */
 
-export const BW = 1000;
+export const BW = 780;
 export const BH = 500;
 export const SDT = 1 / 30;
 const BCELL = 18;
@@ -29,9 +29,11 @@ const AURA = 40;
 const DMG_SCALE = 1.1;
 const HH = 0.4; // ヒロイン同士のダメージ倍率
 const MH = 0.198; // 雑兵→ヒロインのダメージ倍率
+// 見た目の半径。実判定（押し合い・攻撃距離）は COLLISION_SCALE 倍でひとまわり大きい。
 const TYPE_R: Record<UnitType, number> = {
-  goblin: 4.2, soldier: 4.2, orc: 5.2, knight: 5.2, ogre: 6.4, paladin: 6.4,
+  goblin: 4.8, soldier: 4.8, orc: 6.0, knight: 6.0, ogre: 7.4, paladin: 7.4,
 };
+const COLLISION_SCALE = 1.3;
 
 type Side = 0 | 1;
 
@@ -41,7 +43,7 @@ export interface Body {
   unit: BattleUnit | null;
   heroineId: string | null;
   x: number; y: number; homeX: number; homeY: number;
-  r: number; m: number;
+  r: number; vr: number; m: number;
   atk: number; def: number; cmd: number; speed: number;
   cd: number; cdm: number; fl: number;
   slow: number; slowAmt: number;
@@ -220,7 +222,7 @@ export function createSim(g: GameState, meta: MetaState, b: Battle): BattleSim {
   const sim: BattleSim = {
     bodies: [],
     step: 0,
-    defLineX: b.type === 'invasion' ? BW / 2 + 90 : BW / 2 - 90,
+    defLineX: b.type === 'invasion' ? BW / 2 + 70 : BW / 2 - 70,
   };
   layoutArmy(g, meta, b, sim, 0);
   layoutArmy(g, meta, b, sim, 1);
@@ -236,8 +238,8 @@ function layoutArmy(g: GameState, meta: MetaState, b: Battle, sim: BattleSim, si
   const demon = side === 0 && b.type === 'defense' && g.demonHp > 0;
   const tot = units.length + ids.length + (demon ? 1 : 0);
   if (!tot) return;
-  const avgR = units.length ? units.reduce((q, u) => q + TYPE_R[u.type], 0) / units.length : 4.2;
-  const d = Math.max(avgR * 2.3, 9.5);
+  const avgR = units.length ? units.reduce((q, u) => q + TYPE_R[u.type], 0) / units.length : 4.8;
+  const d = Math.max(avgR * COLLISION_SCALE * 2.05, 11);
   const maxW = Math.floor((BH - 24) / d);
   const maxRanks = Math.floor((BW / 2 - 130) / d);
   const w = Math.min(maxW, Math.max(12, Math.round(Math.sqrt(tot * 3)), Math.ceil(tot / maxRanks)));
@@ -262,10 +264,10 @@ function layoutArmy(g: GameState, meta: MetaState, b: Battle, sim: BattleSim, si
     const k = i % w;
     const inR = Math.min(w, tot - rank * w);
     const y = BH / 2 + (k - (inR - 1) / 2) * d;
-    const x = side === 0 ? BW / 2 - 90 - rank * d : BW / 2 + 90 + rank * d;
+    const x = side === 0 ? BW / 2 - 70 - rank * d : BW / 2 + 70 + rank * d;
     const base: Body = {
       kind: 'mob', side, unit: null, heroineId: null,
-      x, y, homeX: x, homeY: y, r: 4.2, m: 1,
+      x, y, homeX: x, homeY: y, r: 4.8 * COLLISION_SCALE, vr: 4.8, m: 1,
       atk: 0, def: 0, cmd: 0, speed: 1.45,
       cd: Math.random(), cdm: 1, fl: 0, slow: 0, slowAmt: 0.5,
       fleeing: false, target: null, duel: null, dt: 0, duelStart: 0, startHpRatio: 1,
@@ -274,14 +276,14 @@ function layoutArmy(g: GameState, meta: MetaState, b: Battle, sim: BattleSim, si
       const id = hSlot.get(i)!;
       const h = g.heroines[id];
       sim.bodies.push({
-        ...base, kind: 'heroine', heroineId: id, r: 7.6, m: 10, cdm: 0.8,
+        ...base, kind: 'heroine', heroineId: id, r: 8.6 * COLLISION_SCALE, vr: 8.6, m: 10, cdm: 0.8,
         atk: heroineAtk(h) * (side === 0 ? 1 + defLv * 0.02 : soulWeaken(meta, id)),
         def: heroineDefense(h) + (side === 0 ? defLv * 0.4 : 0),
         cmd: h.stats.command, startHpRatio: hpRatio(h),
       });
     } else if (i === dSlot) {
       sim.bodies.push({
-        ...base, kind: 'demon', r: 9, m: 16,
+        ...base, kind: 'demon', r: 10.2 * COLLISION_SCALE, vr: 10.2, m: 16,
         atk: BALANCE.demon.atk + meta.alloc.hp * 1.5, def: BALANCE.demon.def,
       });
     } else {
@@ -289,7 +291,7 @@ function layoutArmy(g: GameState, meta: MetaState, b: Battle, sim: BattleSim, si
       if (!u) continue;
       const t = UNIT_TYPES[u.type];
       sim.bodies.push({
-        ...base, unit: u, r: TYPE_R[u.type], m: (TYPE_R[u.type] / 4.2) ** 2,
+        ...base, unit: u, r: TYPE_R[u.type] * COLLISION_SCALE, vr: TYPE_R[u.type], m: (TYPE_R[u.type] / 4.8) ** 2,
         atk: t.atk * (side === 0 ? 1 + defLv * 0.02 : 1),
         def: t.def + (side === 0 ? defLv * 0.4 : 0),
         speed: t.speed,

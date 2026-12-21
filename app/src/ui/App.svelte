@@ -124,7 +124,7 @@
       if (o.kind === 'mob') {
         ctx.globalAlpha = 0.4 + 0.6 * Math.max(0, Math.min(1, o.unit!.hp / o.unit!.maxHp));
         ctx.fillStyle = o.fl > 0 ? '#fff' : UNIT_TYPES[o.unit!.type].color;
-        ctx.beginPath(); ctx.arc(x, y, o.r * k, 0, 7); ctx.fill();
+        ctx.beginPath(); ctx.arc(x, y, o.vr * k, 0, 7); ctx.fill();
       } else {
         ctx.globalAlpha = 1;
         if (o.kind === 'heroine' && o.duel && o.dt > 0) {
@@ -135,7 +135,7 @@
           }
         }
         ctx.fillStyle = o.fl > 0 ? '#fff' : o.kind === 'demon' ? '#ef6a7a' : o.side === 0 ? '#b388ff' : '#f2c96b';
-        ctx.beginPath(); ctx.arc(x, y, o.r * k, 0, 7); ctx.fill();
+        ctx.beginPath(); ctx.arc(x, y, o.vr * k, 0, 7); ctx.fill();
         ctx.strokeStyle = '#f0e9f7'; ctx.lineWidth = 1.5; ctx.stroke();
         ctx.fillStyle = '#14101d';
         ctx.font = 'bold 11px sans-serif';
@@ -144,10 +144,10 @@
         if (o.kind === 'heroine') {
           const h = game.heroines[o.heroineId!];
           const q = Math.max(0, Math.min(1, h.hp / h.maxHp));
-          ctx.fillStyle = '#120d1c'; ctx.fillRect(x - 14, y - o.r * k - 8, 28, 5);
+          ctx.fillStyle = '#120d1c'; ctx.fillRect(x - 14, y - o.vr * k - 8, 28, 5);
           ctx.fillStyle = q < 0.25 ? '#ef6a7a' : '#7fd6a4';
-          ctx.fillRect(x - 14, y - o.r * k - 8, 28 * q, 5);
-          if (o.fleeing) { ctx.fillStyle = '#fff'; ctx.fillText('退', x, y - o.r * k - 11); }
+          ctx.fillRect(x - 14, y - o.vr * k - 8, 28 * q, 5);
+          if (o.fleeing) { ctx.fillStyle = '#fff'; ctx.fillText('退', x, y - o.vr * k - 11); }
         }
       }
     }
@@ -359,7 +359,7 @@
         {@const b = currentBattle()!}
         <div class="panel">
           <canvas bind:this={canvas} width={BW} height={BH}
-            style="width:100%;aspect-ratio:2/1;background:#171126;border:1px solid #45365e;border-radius:10px"></canvas>
+            style="width:100%;aspect-ratio:{BW}/{BH};background:#171126;border:1px solid #45365e;border-radius:10px"></canvas>
           <p class="muted">左：魔族軍／右：人類軍。各ユニットは一番近い敵へ向かって戦う。大きい丸はヒロイン（金の線＝一騎打ち）。逃げる側は追う側より少し遅く、攻撃を受けると足が止まる。</p>
           <div class="vs">
             <div>
