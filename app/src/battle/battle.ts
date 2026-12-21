@@ -329,6 +329,7 @@ function damageAlly(g: GameState, b: Battle, id: string, dmg: number, rng: Rng):
   h.hp -= dmg;
   if (h.hp > 0) return;
   h.hp = 0;
+  b.allyIds = b.allyIds.filter((x) => x !== id);
   if (rng.chance(BALANCE.allyDeathChance)) {
     g.heroines[id] = {
       id, kind: 'dead', level: h.level, exp: h.exp, stats: h.stats, hp: 0, maxHp: h.maxHp,
@@ -349,6 +350,7 @@ function damageEnemy(g: GameState, meta: MetaState, b: Battle, id: string, dmg: 
   h.hp -= dmg;
   if (h.hp > 0) return;
   h.hp = 0;
+  b.enemyIds = b.enemyIds.filter((x) => x !== id);
   // HP0では捕縛か死亡のみ。逃走はない。
   const c = BALANCE.capture;
   const majority = clamp((aliveUnits(b, 0).length + 1) / (aliveUnits(b, 1).length + 1), 0.4, 3);

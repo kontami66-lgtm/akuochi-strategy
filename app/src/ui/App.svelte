@@ -335,7 +335,7 @@
             <div>
               <h3>魔族軍 <span class="tag">{b.policy === 'capture' ? '捕獲優先' : '通常'}</span></h3>
               <p class="muted">{unitSummary(b, 0)}（計{aliveUnits(b, 0).length}体）</p>
-              {#each b.allyIds as id}
+              {#each b.allyIds.filter((id) => game.heroines[id].hp > 0) as id}
                 <p class="muted">{heroineDef(id).name} HP {Math.ceil(game.heroines[id].hp)}/{game.heroines[id].maxHp}</p>
               {/each}
               {#if b.type === 'defense'}<p class="muted">魔王 HP {Math.ceil(game.demonHp)}/{demonKingMax(meta)}</p>{/if}
@@ -343,7 +343,7 @@
             <div>
               <h3>人類軍</h3>
               <p class="muted">{unitSummary(b, 1)}（計{aliveUnits(b, 1).length}体）</p>
-              {#each b.enemyIds as id}
+              {#each b.enemyIds.filter((id) => game.heroines[id].hp > 0) as id}
                 <p class="muted">{heroineDef(id).name} HP {Math.ceil(game.heroines[id].hp)}/{game.heroines[id].maxHp}</p>
               {/each}
             </div>

@@ -52,6 +52,29 @@ describe('侵攻', () => {
   });
 });
 
+describe('戦闘中の表示対象', () => {
+  it('捕縛・死亡したヒロインは戦闘の参加者リストに残らない', () => {
+    const meta = newMeta();
+    const g = newGame(meta);
+    startInvasion(g, 't1', 100, 'capture', [], createRng(30));
+    const rng = createRng(31);
+    const sims = new Map(g.battles.map((b) => [b.id, createSim(g, meta, b)]));
+    let seconds = 0;
+    while (g.battles.length && seconds < 900) {
+      for (let i = 0; i < 30; i++) {
+        for (const b of g.battles) stepBattle(g, meta, b, sims.get(b.id)!, rng);
+      }
+      for (const b of g.battles) {
+        for (const id of b.enemyIds) expect(g.heroines[id].kind).toBe('enemy');
+        for (const id of b.allyIds) expect(g.heroines[id].kind).toBe('ally');
+      }
+      tick(g, meta, rng);
+      seconds++;
+    }
+    expect(g.battles).toHaveLength(0);
+  });
+});
+
 describe('討伐軍', () => {
   it('襲撃が始まり、防衛戦が決着する', () => {
     const meta = newMeta();
