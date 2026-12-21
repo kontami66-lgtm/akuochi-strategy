@@ -1,0 +1,1596 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>魔王復活 — 最小試作 v4.7</title>
+<meta name="claude:search" content="魔王軍を運営して町を攻略し、ヒロインを捕らえて悪堕ちさせる戦略シミュレーション。兵が横隊を組んで押し合う戦闘をリアルタイムで眺める。周回で強くなる。タグ：放置系、戦略シミュレーション、魔王。">
+<style>
+  :root{--bg:#14101d;--panel:#211a30;--panel2:#2a213d;--line:#45365e;--text:#f0e9f7;--muted:#b8a9cc;--accent:#b388ff;--red:#ef6a7a;--gold:#f2c96b;--green:#7fd6a4;--blue:#7ab8ef}
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1000px 500px at 50% -100px,#3a2560,var(--bg));color:var(--text);font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif}
+  header{position:sticky;top:0;z-index:5;background:rgba(20,16,29,.95);border-bottom:1px solid var(--line);padding:8px 12px}
+  h1{font-size:18px;margin:0 0 6px;letter-spacing:.1em}
+  h1 span{color:var(--accent);font-size:12px;letter-spacing:0}
+  .res{display:flex;flex-wrap:wrap;gap:6px;font-size:13px}
+  .res b{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-weight:600}
+  .res .warn{color:var(--red)}
+  nav{display:flex;gap:6px;padding:10px 12px 0;max-width:980px;margin:auto}
+  nav button{flex:1}
+  main{max-width:980px;margin:auto;padding:12px}
+  button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 12px;cursor:pointer;font-size:14px}
+  button:hover{border-color:var(--accent)}
+  button.primary{background:#5b3a9e;border-color:var(--accent);font-weight:700}
+  button.danger{background:#6e2432;border-color:var(--red)}
+  button:disabled{opacity:.4;cursor:default}
+  button.on{background:#5b3a9e;border-color:var(--accent)}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+  .muted{color:var(--muted);font-size:13px}
+  .map{position:relative;height:420px;background:linear-gradient(160deg,#241a38,#191226 60%,#201631);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .town{position:absolute;transform:translate(-50%,-50%);width:74px;text-align:center;background:rgba(33,26,48,.92);border:1px solid var(--line);border-radius:10px;padding:5px 2px;font-size:12px;cursor:pointer}
+  .town.owned{border-color:var(--accent);background:rgba(74,48,128,.95)}
+  .town.sel{outline:2px solid var(--gold)}
+  .town .ic{font-size:18px;line-height:1}
+  .castle{position:absolute;transform:translate(-50%,-50%);text-align:center;font-size:12px}
+  .castle .ic{font-size:30px}
+  .bar{height:10px;background:#120d1c;border-radius:999px;overflow:hidden;border:1px solid var(--line)}
+  .bar>i{display:block;height:100%;background:var(--accent);transition:width .5s}
+  .bar.hp>i{background:var(--green)} .bar.ehp>i{background:var(--red)} .bar.troop>i{background:var(--blue)} .bar.etroop>i{background:#e08a4c}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+  .card{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px}
+  .card h3{margin:0 0 4px;font-size:15px}
+  .stats{font-size:12px;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap;margin:4px 0}
+  select{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px}
+  input[type=range]{width:100%}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .log{background:#120d1c;border:1px solid var(--line);border-radius:8px;padding:8px;height:150px;overflow-y:auto;font-size:13px;line-height:1.6}
+  .vs{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:640px){.vs{grid-template-columns:1fr}.map{height:380px}.town{width:62px;font-size:11px}}
+  .tag{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:11px;color:var(--muted)}
+  .tag.race-demon{color:#d8a7ff}.tag.race-fox{color:var(--gold)}.tag.race-vampire{color:#ff9db0}.tag.race-slime{color:#8fd8ef}
+  #overlay{position:fixed;inset:0;background:rgba(8,5,14,.88);display:none;align-items:center;justify-content:center;z-index:20;padding:16px}
+  #overlay .box{background:var(--panel);border:1px solid var(--accent);border-radius:14px;padding:20px;max-width:520px;width:100%}
+  .alloc{display:flex;justify-content:space-between;align-items:center;margin:8px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>魔王復活 <span>最小試作 v4.7 — 町16・ヒロイン26</span></h1>
+  <div class="res" id="res"></div>
+</header>
+<nav id="tabs"></nav>
+<main id="main"></main>
+<div id="overlay"></div>
+
+<script>
+"use strict";
+/* ===== 定義 ===== */
+const RACES={
+  demon:{name:"悪魔化",stat:"武力",cls:"race-demon",desc:"武力が伸びる。城勤務・侵攻向き"},
+  fox:{name:"妖狐化",stat:"魔力",cls:"race-fox",desc:"魔力が伸びる。城勤務・工作向き"},
+  vampire:{name:"吸血鬼化",stat:"指揮",cls:"race-vampire",desc:"指揮が伸びる。侵攻・内政向き"},
+  slime:{name:"スライム化",stat:"技巧",cls:"race-slime",desc:"技巧が伸びる。工作・内政向き"}
+};
+const ASSIGNS=["城勤務","工作","内政","休養"];
+const HEROINE_DEFS=[
+ {id:"h1",name:"ミリア",job:"村の剣士",stats:[14,6,8,7]},
+ {id:"h2",name:"セラ",job:"見習い魔法使い",stats:[6,15,7,9]},
+ {id:"h3",name:"ルーナ",job:"弓使い",stats:[12,8,7,13]},
+ {id:"h4",name:"カリン",job:"騎士見習い",stats:[17,5,12,6]},
+ {id:"h5",name:"ユフィ",job:"神官",stats:[8,17,11,8]},
+ {id:"h6",name:"ノア",job:"盗賊",stats:[11,7,6,18]},
+ {id:"h7",name:"エリカ",job:"騎士団長",stats:[22,9,19,10]},
+ {id:"h8",name:"フィオ",job:"宮廷魔術師",stats:[9,24,14,12]},
+ {id:"h9",name:"アリア",job:"聖騎士",stats:[25,15,18,11]},
+ {id:"h10",name:"シオン",job:"暗殺者",stats:[20,10,9,25]},
+ {id:"h11",name:"レイナ",job:"王女騎士",stats:[27,14,26,14]},
+ {id:"h12",name:"セレス",job:"大神官",stats:[16,30,22,15]},
+ {id:"h13",name:"ミント",job:"薬師",stats:[5,12,6,14]},
+ {id:"h14",name:"ソラ",job:"風読み",stats:[10,10,8,15]},
+ {id:"h15",name:"ガーネット",job:"槍使い",stats:[18,4,10,8]},
+ {id:"h16",name:"ベル",job:"鍛冶師",stats:[19,6,13,12]},
+ {id:"h17",name:"リリィ",job:"学園の天才",stats:[7,22,12,16]},
+ {id:"h18",name:"ヴァイオレット",job:"近衛騎士",stats:[24,10,20,12]},
+ {id:"h19",name:"ティナ",job:"見習い狩人",stats:[9,5,6,10]},
+ {id:"h20",name:"ハナ",job:"木こりの娘",stats:[12,3,5,6]},
+ {id:"h21",name:"ココ",job:"羊飼い",stats:[6,9,7,8]},
+ {id:"h22",name:"マリン",job:"渡し守",stats:[10,6,9,9]},
+ {id:"h23",name:"ロゼ",job:"宿場の踊り子",stats:[8,8,10,14]},
+ {id:"h24",name:"ネリ",job:"行商人",stats:[6,7,13,12]},
+ {id:"h25",name:"サラ",job:"港の見張り番",stats:[13,7,11,10]},
+ {id:"h26",name:"エマ",job:"修道女見習い",stats:[6,14,9,8]}
+];
+const TOWN_DEFS=[
+ {id:"t11",name:"枯れ井戸の村",x:17,y:30,troops:15,quality:.70,heroines:["h19"]},
+ {id:"t12",name:"木こりの集落",x:12,y:85,troops:22,quality:.72,heroines:["h20"]},
+ {id:"t13",name:"羊飼いの丘",x:36,y:86,troops:28,quality:.75,heroines:["h21"]},
+ {id:"t1",name:"ミル村",x:22,y:72,troops:35,quality:.8,heroines:["h1"]},
+ {id:"t14",name:"川辺の渡し場",x:20,y:52,troops:42,quality:.82,heroines:["h22"]},
+ {id:"t2",name:"ハーブの町",x:34,y:45,troops:50,quality:.85,heroines:["h2","h13"]},
+ {id:"t15",name:"街道の宿場町",x:43,y:24,troops:58,quality:.87,heroines:["h23","h24"]},
+ {id:"t3",name:"風車の町",x:30,y:18,troops:70,quality:.9,heroines:["h3","h14"]},
+ {id:"t16",name:"港町",x:58,y:56,troops:80,quality:.92,heroines:["h25","h26"]},
+ {id:"t4",name:"石橋の町",x:48,y:66,troops:95,quality:.95,heroines:["h4","h15"]},
+ {id:"t5",name:"聖堂都市",x:52,y:34,troops:120,quality:1.0,heroines:["h5","h6"]},
+ {id:"t6",name:"鉄の町",x:64,y:80,troops:150,quality:1.05,heroines:["h7","h16"]},
+ {id:"t7",name:"学園都市",x:66,y:14,troops:180,quality:1.1,heroines:["h8","h17"]},
+ {id:"t8",name:"要塞都市",x:78,y:52,troops:230,quality:1.15,heroines:["h9","h10"]},
+ {id:"t9",name:"王都近郊",x:88,y:24,troops:300,quality:1.25,heroines:["h11","h18"]},
+ {id:"t10",name:"王都",x:92,y:72,troops:380,quality:1.35,heroines:["h12"]}
+];
+const STAT_NAMES=["武力","魔力","指揮","技巧"];
+const UNIT_TYPES={
+  goblin:{name:"ゴブリン",hp:30,atk:3,def:1,speed:1.7,color:"#7fd6a4"},
+  orc:{name:"オーク",hp:100,atk:8,def:4,speed:1.15,color:"#3f9e63"},
+  soldier:{name:"兵士",hp:30,atk:3,def:1,speed:1.45,color:"#e0a44c"},
+  knight:{name:"騎士",hp:85,atk:7,def:5,speed:1.25,color:"#ef6a7a"},
+  ogre:{name:"オーガ",hp:220,atk:14,def:7,speed:.85,color:"#2e7d4f"},
+  paladin:{name:"聖騎士",hp:180,atk:12,def:8,speed:1.05,color:"#f2c96b"}
+};
+const DEMON={atk:14,def:6};
+/* 防御力：攻撃力が防御力に対して小さいほどダメージが通りにくい */
+function calcDamage(atk,def){return atk*atk/(atk+def)*rnd(.75,1.25)}
+function heroineAtk(h){return 3+h.stats[0]*.25+h.stats[1]*.1}
+function heroineDef(h){return 2+h.stats[0]*.12+h.stats[3]*.08}
+const $=id=>document.getElementById(id);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const rnd=(a,b)=>a+Math.random()*(b-a);
+
+/* ===== 状態 ===== */
+let meta=JSON.parse(localStorage.getItem("maou_meta")||"null")||{loop:1,alloc:{hp:0,cap:0,troops:0,magic:0},soul:{},best:0};
+let G=null;
+let ui={tab:"map",town:"t11",battle:null,scale:60,policy:"capture",picked:null,speed:1,paused:false};
+
+const FAC_DEFS={
+  barracks:{name:"兵舎",base:30},
+  defense:{name:"防衛設備",base:35},
+  workshop:{name:"工房",base:25},
+  manafurnace:{name:"魔力炉",base:25},
+  infirmary:{name:"療養所",base:20}
+};
+const FAC_MAX=10;
+function facilityCost(k){
+  const lv=G.fac[k]||0;
+  if(lv>=FAC_MAX)return null;
+  return Math.round(FAC_DEFS[k].base*Math.pow(1.55,lv)/5)*5;
+}
+/* 内政担当ヒロインによる施設ブースト倍率（tickごとに更新） */
+let FM={};
+function fm(k){return FM[k]||1}
+function defLv(){return (G.fac.defense||0)*fm("defense")}
+function normalizeFacilities(){
+  const old=G.fac||{};
+  G.fac={};
+  Object.keys(FAC_DEFS).forEach(k=>G.fac[k]=Math.min(FAC_MAX,old[k]||0));
+  if(old.barrier)G.fac.defense=Math.max(G.fac.defense,Math.min(FAC_MAX,old.barrier)); /* 結界→防衛設備へ引き継ぐ */
+}
+function demonKingMax(){return 120+meta.alloc.hp*25}
+function newGame(){
+  G={version:5,time:0,magic:60,material:40,troops:80,troopPool:{goblin:80,orc:0,ogre:0},troopCredit:0,demonHp:demonKingMax(),
+     towns:{},heroines:{},battles:[],events:[],
+     raidTimer:200,raidCount:0,prisonQueue:[],assignPolicy:"balance",autoAssign:true,fac:{barracks:0,defense:0,workshop:0,manafurnace:0,infirmary:0},over:false,clear:false};
+  TOWN_DEFS.forEach(t=>G.towns[t.id]={owned:false,work:0,pool:townPoolInit(t),credit:0});
+  HEROINE_DEFS.forEach(d=>{
+    const town=TOWN_DEFS.find(t=>t.heroines.includes(d.id));
+    G.heroines[d.id]={id:d.id,status:"enemy",town:town.id,level:1,exp:0,
+      stats:d.stats.slice(),maxHp:52+d.stats[0]*2,hp:52+d.stats[0]*2,
+      race:null,assign:"城勤務",injured:false,busy:null,
+      prison:{race:"demon",boost:false,progress:0}};
+  });
+  log("魔王が復活した。まずは近くの町を攻め、ヒロインを捕らえよう。");
+}
+function resetTransient(h){delete h._fleeing;delete h._budget;delete h._retreatLogged;delete h._holdLogged}
+function save(){
+  localStorage.setItem("maou_meta",JSON.stringify(meta));
+  const data=JSON.parse(JSON.stringify(G));
+  Object.values(data.heroines||{}).forEach(resetTransient);
+  (data.battles||[]).forEach(b=>{delete b._hold;delete b._warnA});
+  localStorage.setItem("maou_game",JSON.stringify(data));
+}
+function load(){
+  const s=localStorage.getItem("maou_game");
+  if(s){try{G=JSON.parse(s);
+    if(!G.version||G.version<5){ /* 旧セーブ移行 */
+      G.version=5;
+      if(!G.troopPool){G.troopPool={goblin:Math.floor(G.troops),orc:0,ogre:0};G.troopCredit=0}
+      TOWN_DEFS.forEach(t=>{if(!G.towns[t.id].pool){G.towns[t.id].pool=townPoolInit(t);G.towns[t.id].credit=0}});
+      Object.values(G.heroines).forEach(h=>h.busy=null);
+      G.battles.forEach(b=>{b.allyIds.forEach(id=>{heroine(id).busy=b.id;heroine(id)._retreatLogged=false});
+        (b.enemyIds||[]).forEach(id=>heroine(id).busy=b.id)});G.demonHp=Math.min(demonKingMax(),G.demonHp+70);
+      Object.values(G.heroines).forEach(h=>{const d=def(h.id);const nm=52+d.stats[0]*2+(h.level-1)*8;
+        h.hp=clamp(h.hp/h.maxHp*nm,0,nm);h.maxHp=nm});
+      G.battles.forEach(b=>{if(!b.allyUnits){b.allyUnits=makeUnits(Math.floor(b.allyTroops),"ally",allyQuality());
+        b.enemyUnits=makeUnits(Math.floor(b.enemyTroops),"enemy",b.enemyQuality)}
+        b.engagements=b.engagements||[];b.targets=b.targets||{};syncTroops(b)});
+      save();
+    }
+    HEROINE_DEFS.forEach(d=>{if(!G.heroines[d.id]){
+      const town=TOWN_DEFS.find(t=>t.heroines.includes(d.id));
+      G.heroines[d.id]={id:d.id,status:"enemy",town:town.id,level:1,exp:0,
+        stats:d.stats.slice(),maxHp:52+d.stats[0]*2,hp:52+d.stats[0]*2,
+        race:null,assign:"城勤務",injured:false,busy:null,
+        prison:{race:"demon",boost:false,progress:0}};
+    }});
+    TOWN_DEFS.forEach(t=>{if(!G.towns[t.id])G.towns[t.id]={owned:false,work:0,pool:townPoolInit(t),credit:0}}); /* 追加された町 */
+    normalizeFacilities();prisonQueue();G.demonHp=Math.min(G.demonHp,demonKingMax());
+    Object.values(G.heroines).forEach(h=>{if(h.assign==="防衛"||h.assign==="看守"||h.assign==="侵攻"){h.assign="城勤務";if(h.locked)h.locked=false}
+      if(h.locked&&!h.lockedRole&&ROLES.includes(h.assign))h.lockedRole=h.assign}); /* 防衛・看守を城勤務に統合 */
+    Object.values(G.heroines||{}).forEach(resetTransient);
+    (G.battles||[]).forEach(b=>{delete b._hold;delete b._warnA});
+    return}catch(e){}}
+  newGame();
+}
+function log(msg){G.events.unshift(msg);G.events=G.events.slice(0,40)}
+function heroine(id){return G.heroines[id]}
+function def(id){return HEROINE_DEFS.find(d=>d.id===id)}
+function allies(){return Object.values(G.heroines).filter(h=>h.status==="ally")}
+function prisoners(){return Object.values(G.heroines).filter(h=>h.status==="prisoner")}
+function prisonQueue(){
+  if(!Array.isArray(G.prisonQueue))G.prisonQueue=[];
+  const list=prisoners();
+  list.forEach(h=>{
+    if(!h.prison)h.prison={race:"demon",boost:false,progress:0};
+    if(!h.prison.race)h.prison.race="demon"; /* 選ばなければ悪魔化 */
+    if(h.prison.boost===undefined)h.prison.boost=h.prison.mode==="focus";
+    delete h.prison.mode;
+    if(!G.prisonQueue.includes(h.id))G.prisonQueue.push(h.id);
+  });
+  G.prisonQueue=G.prisonQueue.filter(id=>list.some(h=>h.id===id));
+  return G.prisonQueue.map(id=>heroine(id));
+}
+function ownedCount(){return Object.values(G.towns).filter(t=>t.owned).length}
+function troopCap(){return 90+ownedCount()*25+G.fac.barracks*20+meta.alloc.troops*15}
+function poolTotal(pool){return Object.values(pool).reduce((a,b)=>a+b,0)}
+function syncTroopTotal(){G.troops=poolTotal(G.troopPool)}
+function townPoolInit(t){
+  const paladinRatio=t.quality>=1.25?.08:t.quality>=1.15?.03:0;
+  const knightRatio=clamp((t.quality-.85)*.9,0,.45);
+  const paladin=Math.round(t.troops*paladinRatio),knight=Math.round(t.troops*knightRatio);
+  return {soldier:Math.max(0,t.troops-knight-paladin),knight:knight,paladin:paladin};
+}
+function townRatios(t){
+  const paladin=t.quality>=1.25?.08:t.quality>=1.15?.03:0;
+  const knight=clamp((t.quality-.85)*.9,0,.45);
+  return {soldier:1-knight-paladin,knight:knight,paladin:paladin};
+}
+/* 兵舎レベルで生産ユニットの階級が変わる */
+function productionRatios(){
+  const lv=G.fac.barracks;
+  const orc=lv<5?0:clamp(.12+(lv-5)*.05,0,.45);
+  const ogre=lv<10?0:clamp(.08+(lv-10)*.04,0,.30);
+  return {goblin:1-orc-ogre,orc:orc,ogre:ogre};
+}
+function pickByRatios(ratios){
+  let r=Math.random();
+  for(const k of Object.keys(ratios)){r-=ratios[k];if(r<=0)return k}
+  return Object.keys(ratios)[0];
+}
+function makeUnit(t,origin){
+  const d=UNIT_TYPES[t];
+  return {t:t,hp:d.hp,max:d.hp,atk:d.atk,def:d.def,speed:d.speed,origin:origin||null,x:50,y:50,cd:Math.random()};
+}
+function takeFromPool(pool,count,origin){
+  const units=[];
+  for(let i=0;i<count;i++){
+    const total=poolTotal(pool);if(total<=0)break;
+    let r=Math.random()*total,picked=Object.keys(pool)[0];
+    for(const k of Object.keys(pool)){r-=pool[k];if(r<=0&&pool[k]>0){picked=k;break}}
+    if(pool[picked]<=0)picked=Object.keys(pool).find(k=>pool[k]>0);
+    pool[picked]--;units.push(makeUnit(picked,origin));
+  }
+  return units;
+}
+function returnToPool(pool,units){
+  units.filter(u=>u.hp>0).forEach(u=>{pool[u.t]=(pool[u.t]||0)+1});
+}
+function deployedAllyCount(){
+  return G.battles.reduce((s,b)=>s+b.allyUnits.filter(u=>u.hp>0).length,0)+
+    Object.values(G.heroines).reduce((s,h)=>s+(h.ops&&h.status==="ally"?h.ops.troops:0),0);
+}
+function deployedEnemyCount(townId){
+  return G.battles.reduce((s,b)=>s+b.enemyUnits.filter(u=>u.hp>0).filter(u=>
+    u.origin===townId||(b.type==="invasion"&&b.town===townId)).length,0);
+}
+function allyQuality(){return .85+ownedCount()*.03+G.fac.barracks*.07}
+function qualityName(q){return q<.9?"弱兵":q<1.05?"通常":q<1.2?"精鋭":"近衛級"}
+function assignCount(a){return allies().filter(h=>h.assign===a&&!h.busy).length}
+function assignPower(a,statIdx){return allies().filter(h=>h.assign===a&&!h.busy).reduce((s,h)=>s+h.stats[statIdx],0)}
+const ROLE_STATS={"城勤務":[0,1],"工作":[3,1],"内政":[2,3]};
+const RACE_ROLES={demon:["城勤務"],fox:["城勤務","工作"],vampire:["内政"],slime:["工作","内政"]};
+function roleScore(h,role){
+  const main=ROLE_STATS[role][0],sub=ROLE_STATS[role][1];
+  let score=h.stats[main]*1.4+h.stats[sub]*.6;
+  if(h.race&&RACE_ROLES[h.race].includes(role))score+=8;
+  return score;
+}
+function bestRole(h){return Object.keys(ROLE_STATS).sort((a,b)=>roleScore(h,b)-roleScore(h,a))[0]}
+const ROLES=Object.keys(ROLE_STATS);
+const FAC_KEYS=Object.keys(FAC_DEFS);
+function unownedTowns(){return TOWN_DEFS.filter(t=>!G.towns[t.id].owned)}
+function hpRatio(h){return h.hp/h.maxHp}
+function invadable(h){return h.status==="ally"&&!h.busy&&!h.injured&&h.assign!=="休養"}
+
+/* ===== 自動配置：状況から必要人数を割り出し、各自の得意分野（比較優位）で割り振る =====
+   ・休養：最優先。傷ついた子は必ず療養に回り、HPが9割に戻るまで続ける
+   ・城勤務：魔王城の守りと捕虜の説得を兼ねる。捕虜が増えると厚く、襲撃が近づくと増員
+   ・工作：未工作の町が多いほど増え、手前の町が工作済みなら減る
+   ・内政：資源が乏しいと増える
+   ・侵攻は常設の配置ではなく、侵攻ボタンを押した時だけ元気な子を抜擢する（残りは自動で再配置）
+   状況が変わるたびに自動で再計算される */
+function wardenQuota(n){
+  const p=prisoners().length;
+  if(!p)return 0;
+  return Math.min(Math.round(p*.6+.4),Math.ceil(n*.5));
+}
+/* 療養に回す子を決める（出撃中でない全員が対象。手動固定の子も含む）。
+   ・負傷者／HP75%未満は必ず療養  ・療養中の子は9割に戻るまで続ける
+   ・それ以外はHP85%未満の子を、減りが大きい順に（全員の減り具合に応じた人数まで） */
+function pickRest(list){
+  const soon=G.raidTimer<45&&!G.battles.some(b=>b.type==="defense");
+  const stickyTh=soon?.8:.9; /* 襲撃直前は戦力を優先して早めに戻す */
+  const rest=new Set(list.filter(h=>h.injured||hpRatio(h)<.75||(h.assign==="休養"&&hpRatio(h)<stickyTh)).map(h=>h.id));
+  if(!soon){
+    const hurt=list.filter(h=>hpRatio(h)<.9);
+    const deficit=hurt.reduce((s,h)=>s+(1-hpRatio(h)),0);
+    const quota=clamp(Math.ceil(deficit*1.6),0,Math.ceil(list.length*.6));
+    hurt.filter(h=>hpRatio(h)<.85).sort((a,b)=>hpRatio(a)-hpRatio(b)).forEach(h=>{if(rest.size<quota)rest.add(h.id)});
+  }
+  return rest;
+}
+function computeDemand(n){
+  const un=unownedTowns(),p=prisoners().length;
+  const warden=wardenQuota(n);
+  const w={},cap={},why={};
+  w["城勤務"]=1;why["城勤務"]=p?"捕虜"+p+"人 → 説得担当を確保（襲撃時はそのまま防衛戦へ）":"魔王城の守り（襲撃時は防衛戦に参加）";
+  if(G.raidTimer<90){w["城勤務"]*=1.8;why["城勤務"]="討伐軍の襲撃が近い → 増員"}
+  if(allies().length<=2)w["城勤務"]*=1.3;
+  if(!un.length){w["工作"]=0;cap["工作"]=0;why["工作"]="潜入先がない"}
+  else{
+    const open=un.slice(0,4).reduce((s,t)=>s+1-(G.towns[t.id].work||0),0);
+    w["工作"]=clamp(.35+open*.3,.35,1.3);cap["工作"]=Math.min(un.length*2,6);
+    why["工作"]=open<.6?"手前の町はほぼ工作済み → 最小限":"未工作の町が多い → 潜入を進める";
+  }
+  w["内政"]=1;why["内政"]="施設に入って出力をブースト（指揮）";
+  if(G.material<40&&G.magic<40){w["内政"]*=1.25;why["内政"]="資源が乏しい → 増員"}
+  cap["内政"]=FAC_KEYS.length*3;
+  return {warden:warden,w:w,cap:cap,why:why};
+}
+/* 固定済み（防衛戦中・手動固定）の人数を差し引き、不足の大きい役割から1人ずつ配る */
+function planQuota(M,fixed,dem){
+  const q={};ROLES.forEach(r=>q[r]=0);
+  const tot=M+ROLES.reduce((s,r)=>s+fixed[r],0);
+  q["城勤務"]=Math.min(Math.max(0,dem.warden-fixed["城勤務"]),M);  /* 捕虜の説得に必要な最低人数 */
+  let left=M-q["城勤務"];
+  const sw=ROLES.reduce((s,r)=>s+dem.w[r],0)||1;
+  const target={};ROLES.forEach(r=>target[r]=tot*dem.w[r]/sw);
+  while(left>0){
+    let best=null,bv=-1e9;
+    ROLES.forEach(r=>{
+      if(dem.w[r]<=0)return;
+      const have=fixed[r]+q[r];
+      if(dem.cap[r]!=null&&have>=dem.cap[r])return;
+      const v=target[r]-have;
+      if(v>bv){bv=v;best=r}
+    });
+    q[best||"城勤務"]++;left--;
+  }
+  return q;
+}
+function demandSig(){
+  const al=allies();
+  return [prisoners().length,al.length,unownedTowns().length,G.raidTimer<90?1:0,G.raidTimer<45?1:0,
+    al.filter(h=>!h.busy).length].join("|");
+}
+function hpSig(){
+  const al=allies().filter(h=>!h.busy);
+  return [al.filter(h=>h.injured||hpRatio(h)<.75).length,al.filter(h=>hpRatio(h)<.85).length,al.filter(h=>hpRatio(h)<.9).length].join("|");
+}
+function autoAssignAll(reason){
+  if(!G.autoAssign)return;
+  const cnt=()=>{const c={};ASSIGNS.forEach(a=>c[a]=0);allies().filter(h=>!h.busy).forEach(h=>c[h.assign]=(c[h.assign]||0)+1);return c};
+  const b0=cnt();
+  const fixed={};ROLES.forEach(r=>fixed[r]=0);
+  const list=[];
+  allies().forEach(h=>{
+    if(h.busy){ /* 侵攻中の子は枠から外す（残りで再配置）。防衛戦中の子だけ持ち場として数える */
+      const b=G.battles.find(x=>x.id===h.busy);
+      if(b&&b.type==="defense"&&fixed[h.assign]!=null)fixed[h.assign]++;
+      return;
+    }
+    list.push(h);
+  });
+  const rest=pickRest(list);
+  const movable=[];
+  list.forEach(h=>{
+    if(rest.has(h.id)){h.assign="休養";return}
+    if(h.locked){
+      if(h.assign==="休養"&&ROLES.includes(h.lockedRole))h.assign=h.lockedRole; /* 回復したので固定の持ち場へ戻る */
+      if(ROLES.includes(h.assign)){fixed[h.assign]++;return}
+      h.locked=false;
+    }
+    movable.push(h);
+  });
+  const total=movable.length+ROLES.reduce((s,r)=>s+fixed[r],0);
+  const dem=computeDemand(total);
+  const q=planQuota(movable.length,fixed,dem);
+  const mean={};
+  ROLES.forEach(r=>mean[r]=(movable.reduce((s,h)=>s+roleScore(h,r),0)/Math.max(1,movable.length))||1);
+  const pairs=[];
+  movable.forEach(h=>ROLES.forEach(r=>{
+    if(q[r]<=0)return;
+    let a=roleScore(h,r)/mean[r];         /* 全員平均に対する得意度（比較優位） */
+    if(h.assign===r)a*=1.1;              /* 頻繁な配置換えを避ける */
+    pairs.push({h:h,r:r,a:a});
+  }));
+  pairs.sort((x,y)=>y.a-x.a);
+  const done=new Set();
+  pairs.forEach(p=>{if(done.has(p.h.id)||q[p.r]<=0)return;p.h.assign=p.r;q[p.r]--;done.add(p.h.id)});
+  const nRest=allies().filter(h=>!h.busy&&h.assign==="休養").length;
+  dem.why["休養"]=nRest?"HPが減った子から優先して療養（回復は療養中だけ。9割で復帰）":"全員元気";
+  G.plan={why:dem.why};
+  ui._hsig=hpSig();
+  assignFacilities();
+  if(reason){
+    const b1=cnt();
+    const ch=ASSIGNS.filter(a=>b0[a]!==b1[a]).map(a=>a+" "+b0[a]+"→"+b1[a]);
+    if(ch.length)log("🔄 配置を自動調整："+ch.join("、"));
+  }
+}
+function toggleAutoAssign(){G.autoAssign=!G.autoAssign;if(G.autoAssign)autoAssignAll(true);save();render()}
+
+/* ===== 内政：担当ヒロインが施設に入り、指揮で出力をブースト。人数が増えるほど1人あたりの上乗せは逓減 ===== */
+const BOOST_COEF=.015;
+function boostW(i){return 1/(1+.85*i)}
+function facilityValue(k){
+  const lv=G.fac[k]||0,owned=ownedCount();
+  if(k==="manafurnace")return .35+owned*.12+lv*.1;
+  if(k==="workshop")return (.18+owned*.07+lv*.04)*1.3;
+  if(k==="barracks"){const d=Math.max(0,troopCap()-(poolTotal(G.troopPool)+deployedAllyCount()));return d*(.0035+lv*.00035+owned*.0002)*3}
+  if(k==="infirmary"){const inj=allies().filter(h=>h.assign==="休養"||hpRatio(h)<.8).length;return inj*.25*(1+lv*.3)}
+  if(k==="defense"){if(!lv)return 0;return lv*.08*(G.raidTimer<120?3:1)}
+  return 0;
+}
+function domesticList(){return allies().filter(h=>h.assign==="内政"&&!h.busy&&!h.injured)}
+function assignFacilities(){
+  allies().forEach(h=>{if(h.assign!=="内政"||h.busy||h.injured)h.fac=null});
+  const dom=domesticList().sort((a,b)=>b.stats[2]-a.stats[2]);
+  const V={};FAC_KEYS.forEach(k=>V[k]=facilityValue(k));
+  const n={};FAC_KEYS.forEach(k=>n[k]=0);
+  dom.forEach(h=>{
+    let best="manafurnace",bv=-1;
+    FAC_KEYS.forEach(k=>{
+      if(V[k]<=0)return;
+      const g=V[k]*h.stats[2]*BOOST_COEF*boostW(n[k]);
+      if(g>bv){bv=g;best=k}
+    });
+    h.fac=best;n[best]++;
+  });
+}
+function facStaff(k){return domesticList().filter(h=>h.fac===k).sort((a,b)=>b.stats[2]-a.stats[2])}
+function facMult(k){return 1+facStaff(k).reduce((s,h,i)=>s+h.stats[2]*BOOST_COEF*boostW(i),0)}
+function updateFM(){FAC_KEYS.forEach(k=>FM[k]=facMult(k))}
+
+/* ===== 工作：工作担当は兵を率いて人類の町に潜入し、技巧で町の難易度に挑む。複数人で同じ町に入ってもよい ===== */
+const OPS_W=[1,.5,.35,.25,.2,.15];
+function townDifficulty(t){
+  const eTech=Math.max(0,...Object.values(G.heroines).filter(h=>h.status==="enemy"&&h.town===t.id).map(h=>h.stats[3]));
+  return 4+t.quality*6+eTech*.9+poolTotal(G.towns[t.id].pool)/80;
+}
+function opsers(townId){return allies().filter(h=>h.ops&&h.ops.town===townId&&!h.busy)}
+function opsSquadSize(h){return clamp(Math.round(2+h.stats[2]/5),3,8)}
+function teamSkill(list){
+  return list.map(h=>h.stats[3]).sort((a,b)=>b-a).reduce((s,v,i)=>s+v*(OPS_W[i]||.1),0);
+}
+/* r = チームの技巧 ÷ 町の難易度（部隊の充足も反映）。1.15以上でほぼ安全、低いほど危険 */
+function ratioFor(townId,list){
+  if(!list.length)return 0;
+  const t=TOWN_DEFS.find(x=>x.id===townId);
+  const cover=list.reduce((s,h)=>s+(h.ops?Math.min(1,h.ops.troops/Math.max(1,opsSquadSize(h))):1),0)/list.length;
+  return teamSkill(list)/townDifficulty(t)*(.75+.25*cover);
+}
+function riskLabel(r){return r>=1.15?"安全":r>=.9?"やや危険":r>=.6?"危険":"非常に危険"}
+function takeSquad(n){
+  let got=0;
+  ["goblin","orc","ogre"].forEach(k=>{const t=Math.min(n-got,G.troopPool[k]||0);G.troopPool[k]-=t;got+=t});
+  syncTroopTotal();return got;
+}
+function startOps(h,town){
+  const n=Math.max(0,Math.min(opsSquadSize(h),poolTotal(G.troopPool)-10)); /* 守備用に10は残す */
+  h.ops={town:town,troops:takeSquad(n),timer:Math.floor(rnd(4,10))};
+}
+function recallOps(h){
+  if(!h.ops)return;
+  G.troopPool.goblin=(G.troopPool.goblin||0)+h.ops.troops;
+  h.ops=null;syncTroopTotal();
+}
+function planOps(){
+  const ops=allies().filter(h=>h.assign==="工作"&&!h.busy&&!h.injured&&h.hp>=h.maxHp*.5);
+  const un=unownedTowns().sort((a,b)=>townDifficulty(a)-townDifficulty(b));
+  if(!ops.length||!un.length)return;
+  const imp={};un.forEach((t,i)=>imp[t.id]=Math.pow(.75,i)); /* 易しい町（先に攻める町）ほど重要 */
+  const teams={};un.forEach(t=>teams[t.id]=[]);
+  const target={};
+  ops.sort((a,b)=>b.stats[3]-a.stats[3]);
+  ops.forEach(h=>{
+    let best=un[0].id,bs=-1;
+    un.forEach(t=>{
+      const cur=teams[t.id];
+      const r0=cur.length?ratioFor(t.id,cur):0,r1=ratioFor(t.id,cur.concat(h));
+      const open=1-(G.towns[t.id].work||0);
+      const gain=Math.min(r1,1.3)-Math.min(r0,1.3);
+      const danger=clamp(1.15-r1,0,1);
+      let sc=imp[t.id]*(.15+open)*(gain+.1)*(1-danger*.85);
+      if(h.ops&&h.ops.town===t.id)sc*=1.15;
+      if(sc>bs){bs=sc;best=t.id}
+    });
+    teams[best].push(h);target[h.id]=best;
+  });
+  ops.forEach(h=>{if(!h.ops)startOps(h,target[h.id]);else h.ops.town=target[h.id]});
+}
+function syncOps(){
+  const un=unownedTowns().length;
+  let replan=G.time%45===0;
+  allies().forEach(h=>{
+    const ok=h.assign==="工作"&&!h.busy&&!h.injured&&h.hp>=h.maxHp*.5&&un>0;
+    if(h.ops&&!ok)recallOps(h);
+    else if(h.ops&&G.towns[h.ops.town].owned)replan=true;
+    else if(!h.ops&&ok)replan=true;
+  });
+  if(replan)planOps();
+}
+function opsTick(){
+  const byTown={};
+  allies().forEach(h=>{if(h.ops&&!h.busy)(byTown[h.ops.town]=byTown[h.ops.town]||[]).push(h)});
+  TOWN_DEFS.forEach(t=>{
+    const ts=G.towns[t.id];
+    if(ts.owned)return;
+    const team=byTown[t.id]||[];
+    if(!team.length){ts.work=Math.max(0,(ts.work||0)-.0015);return}
+    const r=ratioFor(t.id,team);
+    ts.work=Math.min(1,(ts.work||0)+.006*clamp(r,.3,2)*1);
+    team.slice().forEach(h=>{
+      if(!h.ops)return;
+      h.ops.timer-=1;
+      if(h.ops.timer<=0){h.ops.timer=Math.floor(rnd(9,14));opsIncident(h,t,r)}
+    });
+  });
+}
+function opsIncident(h,t,r){
+  const nm=def(h.id).name,d=clamp(1.15-r,0,1);
+  const size=opsSquadSize(h);
+  if(h.ops.troops<size&&poolTotal(G.troopPool)>20)h.ops.troops+=takeSquad(Math.min(2,size-h.ops.troops)); /* 補充 */
+  if(Math.random()>=.03+d*.55)return;
+  const sev=Math.random()+d*.6;
+  if(sev<.5){
+    const lost=Math.min(h.ops.troops,Math.ceil(h.ops.troops*rnd(.1,.25)));
+    h.ops.troops-=lost;
+    if(lost>0)log("🕵 "+nm+"の潜入部隊が"+t.name+"で見つかりかけた（兵"+lost+"を失う）");
+    return;
+  }
+  const heavy=sev>=.9;
+  const lost=Math.min(h.ops.troops,Math.ceil(h.ops.troops*(heavy?rnd(.6,.9):rnd(.3,.55))));
+  h.ops.troops-=lost;
+  G.towns[t.id].work=Math.max(0,(G.towns[t.id].work||0)-(heavy?.25:.1));
+  if(heavy&&Math.random()<clamp((d-.35)*.5,0,.3)){
+    recallOps(h);h.status="dead";h.fac=null;h.busy=null;
+    log("✝ "+nm+"は"+t.name+"への潜入中に命を落とした…（兵"+lost+"も失う）");
+    return;
+  }
+  h.hp=Math.max(1,h.hp-h.maxHp*(heavy?rnd(.3,.55):rnd(.15,.3)));
+  log("⚠ "+nm+"の潜入部隊が"+t.name+"で露見した（兵"+lost+"を失い、"+nm+"は負傷）");
+  if(heavy||h.hp<h.maxHp*.5){h.injured=true;h.assign="休養";recallOps(h)}
+}
+/* 毎秒の運営処理：状況変化で自動再配置→施設担当→潜入 */
+function managementTick(){
+  const sig=demandSig();
+  if(sig!==ui._sig){ui._sig=sig;autoAssignAll(true)}
+  else if(hpSig()!==ui._hsig)autoAssignAll(false);
+  if(G.time%10===1)assignFacilities();
+  updateFM();
+  syncOps();
+  opsTick();
+}
+
+/* ===== 表示用 ===== */
+function planHtml(counts){
+  const why=(G.plan&&G.plan.why)||{};
+  return '<div class="grid" style="margin-bottom:8px">'+ASSIGNS.concat(counts["出撃中"]?["出撃中"]:[]).map(a=>
+    '<div class="card"><b>'+a+' '+counts[a]+'人</b><div class="muted">'+(a==="出撃中"?"侵攻・防衛戦に出ている。戻ったら残りと合わせて再配置":(why[a]||""))+'</div></div>').join("")+'</div>';
+}
+function assignDetail(h){
+  if(h.busy)return "⚔ 出撃中";
+  if(h.assign==="内政"&&h.fac&&!h.busy)return "🏭 "+FAC_DEFS[h.fac].name+"を担当（施設出力 ×"+fm(h.fac).toFixed(2)+"）";
+  if(h.assign==="工作"&&h.ops&&!h.busy){
+    const t=TOWN_DEFS.find(x=>x.id===h.ops.town);
+    return "🕵 "+t.name+"に潜入中（兵"+h.ops.troops+"/"+opsSquadSize(h)+"・"+riskLabel(ratioFor(t.id,opsers(t.id)))+"）";
+  }
+  if(h.assign==="城勤務")return "🏰 魔王城勤務（捕虜の説得・襲撃時は防衛戦に参加）";
+  if(h.assign==="休養")return "💤 療養中（HP "+Math.round(hpRatio(h)*100)+"%）";
+  return "";
+}
+function opsInfoHtml(t){
+  const ts=G.towns[t.id],team=opsers(t.id);
+  const pct=Math.round((ts.work||0)*100);
+  let html='<p class="muted">潜入工作 <b>'+pct+'%</b>（捕縛率アップ・守備回復を妨害）・町の難易度 '+townDifficulty(t).toFixed(0);
+  if(team.length){
+    const r=ratioFor(t.id,team);
+    html+='<br>潜入中：'+team.map(h=>def(h.id).name+"(技巧"+h.stats[3]+"・兵"+h.ops.troops+")").join("、")+'・危険度 <b>'+riskLabel(r)+'</b>';
+  }else html+='・潜入中の工作員なし';
+  return html+'</p><div class="bar"><i style="width:'+pct+'%"></i></div>';
+}
+function facStaffHtml(k){
+  const st=facStaff(k);
+  if(!st.length)return '<p class="muted">担当：なし</p>';
+  return '<p class="muted">担当：'+st.map(h=>def(h.id).name+"(指揮"+h.stats[2]+")").join("、")+'<br>ブースト <b>×'+fm(k).toFixed(2)+'</b></p>';
+}
+function toggleLock(id){const h=heroine(id);h.locked=!h.locked;if(h.locked&&ROLES.includes(h.assign))h.lockedRole=h.assign;save();render()}
+
+/* ===== 戦闘開始 ===== */
+function recommended(townId){
+  const avail=allies().filter(invadable);
+  avail.sort((a,b)=>(b.stats[2]+b.stats[0]+hpRatio(b)*10)-(a.stats[2]+a.stats[0]+hpRatio(a)*10));
+  const n=clamp(Math.round(ui.scale/30),0,avail.length);
+  return avail.slice(0,Math.max(avail.length?1:0,n)).map(h=>h.id);
+}
+function startInvasion(){
+  const t=TOWN_DEFS.find(x=>x.id===ui.town);
+  if(G.towns[t.id].owned||G.over)return;
+  syncTroopTotal();
+  const troops=Math.floor(G.troops*ui.scale/100);
+  if(troops<10){alert("兵力が足りない");return}
+  const picked=(ui.picked||recommended(t.id)).filter(id=>{const h=heroine(id);return invadable(h)});
+  const units=takeFromPool(G.troopPool,troops,null);syncTroopTotal();
+  const b=makeBattle("invasion",t.id,units,picked,ui.policy);
+  autoAssignAll(true); /* 抜擢した子を除いた残りで再配置 */
+  log(t.name+"へ侵攻開始（兵力"+troops+"・"+(ui.policy==="capture"?"捕獲優先":"通常")+"）");
+  ui.tab="battle";ui.battle=b.id;ui.picked=null;render();
+}
+function makeUnits(count,side,quality){
+  const weak=side==="ally"?"goblin":"soldier";
+  return Array.from({length:count},()=>makeUnit(weak,null));
+}
+function aliveUnits(b,side){return (side==="ally"?b.allyUnits:b.enemyUnits).filter(u=>u.hp>0&&!u.escaped)}
+function syncTroops(b){
+  b.allyTroops=aliveUnits(b,"ally").length;
+  b.enemyTroops=aliveUnits(b,"enemy").length;
+}
+function unitSummary(b,side){
+  const counts={};
+  aliveUnits(b,side).forEach(u=>counts[u.t]=(counts[u.t]||0)+1);
+  return Object.keys(counts).map(t=>UNIT_TYPES[t].name+counts[t]).join("・")||"なし";
+}
+/* 配置は ensureSim（戦闘v2）が最初のステップで行う */
+function placeUnits(){}
+function placeHeroines(){}
+function makeBattle(type,townId,allyUnits,allyIds,policy){
+  const t=townId?TOWN_DEFS.find(x=>x.id===townId):null;
+  const b={id:"b"+Date.now()+Math.floor(Math.random()*999),type:type,town:townId,
+    allyTroops:allyUnits.length,allyMax:allyUnits.length,enemyTroops:0,enemyMax:0,
+    allyUnits:allyUnits,enemyUnits:[],
+    allyIds:allyIds.slice(),enemyIds:[],engagements:[],targets:{},heroPos:{},retreating:null,anchorAlly:40,anchorEnemy:60,
+    policy:policy,time:0,contact:0,shockA:0,shockE:0,log:[],done:false,enemyQuality:1};
+  allyIds.forEach(id=>{const h=heroine(id);h.busy=b.id;h._fleeing=false;h._retreatLogged=false});
+  placeUnits(b.allyUnits,"ally");placeHeroines(b,allyIds,"ally");
+  if(type==="invasion"){
+    b.enemyQuality=(t.quality+threatLevel()*.02)*(1-.06*(G.towns[t.id].work||0));
+    b.enemyUnits=takeFromPool(G.towns[t.id].pool,poolTotal(G.towns[t.id].pool),t.id);
+    b.enemyMax=b.enemyUnits.length;
+    /* 敵ヒロインは必ず1か所にしか現れない（出撃中は不在） */
+    /* 深手を負ったヒロインは町で療養し、出撃しない（開戦直後に逃げ出す不自然さを避ける） */
+    const resting=Object.values(G.heroines).filter(h=>h.status==="enemy"&&h.town===t.id&&!h.busy&&h.hp<h.maxHp*.35);
+    b.restingIds=resting.map(h=>h.id);
+    b.enemyIds=Object.values(G.heroines).filter(h=>h.status==="enemy"&&h.town===t.id&&!h.busy&&h.hp>=h.maxHp*.35).map(h=>h.id);
+    b.enemyIds.forEach(id=>{heroine(id).busy=b.id;heroine(id)._retreatLogged=false});
+    placeUnits(b.enemyUnits,"enemy");placeHeroines(b,b.enemyIds,"enemy");
+    b.enemyIds.forEach(id=>{resetTransient(heroine(id))});
+    syncTroops(b);
+    blog(b,t.name+"攻略戦が始まった。敵は"+unitSummary(b,"enemy")+
+      (b.enemyIds.length?"と"+b.enemyIds.map(id=>def(id).name).join("、"):""));
+    resting.forEach(h=>blog(b,def(h.id).name+"は傷の療養中で出てこない"));
+    b.enemyIds.filter(id=>heroine(id).hp<heroine(id).maxHp*.5)
+      .forEach(id=>blog(b,def(id).name+"は傷を負ったまま戦場に立っている"));
+  }
+  G.battles.push(b);
+  return b;
+}
+/* 脅威度：時間経過と人類への脅威（領地・眷属）で上がり、全体の難易度を押し上げる */
+function threatLevel(){return Math.floor(G.time/240+ownedCount()*2+allies().length*.7+prisoners().length*.4)}
+const WAVE_PATTERN=[
+  {name:"小規模",mult:.55,heroines:1,interval:170},
+  {name:"小規模",mult:.65,heroines:1,interval:180},
+  {name:"中規模",mult:.95,heroines:2,interval:220},
+  {name:"小規模",mult:.7,heroines:1,interval:170},
+  {name:"中規模",mult:1.05,heroines:2,interval:230},
+  {name:"大規模",mult:1.55,heroines:3,interval:320}
+];
+function nextWave(){return WAVE_PATTERN[G.raidCount%WAVE_PATTERN.length]}
+function startRaid(){
+  const wave=nextWave();
+  const towns=TOWN_DEFS.filter(t=>!G.towns[t.id].owned);
+  const available=towns.reduce((sum,t)=>sum+Math.floor(poolTotal(G.towns[t.id].pool)*.6),0);
+  if(available<20){log("討伐軍は兵力が足りず結成できなかった");return}
+  G.raidCount++;
+  const scale=G.raidCount;
+  const desired=Math.floor((38+threatLevel()*7+scale*5)*wave.mult);
+  /* 討伐軍は各町の守備兵力から出る。削られれば町の守備も減る */
+  let enemyUnits=[];
+  for(const t of towns){
+    if(enemyUnits.length>=desired)break;
+    const pool=G.towns[t.id].pool;
+    const take=Math.min(desired-enemyUnits.length,Math.floor(poolTotal(pool)*.6));
+    if(take>0)enemyUnits=enemyUnits.concat(takeFromPool(pool,take,t.id));
+  }
+  const poolH=Object.values(G.heroines).filter(h=>h.status==="enemy"&&!h.busy&&!G.towns[h.town].owned&&h.hp>=h.maxHp*.35);
+  poolH.sort((a,b)=>TOWN_DEFS.findIndex(t=>t.id===a.town)-TOWN_DEFS.findIndex(t=>t.id===b.town));
+  const n=clamp(wave.heroines+(threatLevel()>=10?1:0),1,4);
+  const enemyIds=poolH.slice(0,n).map(h=>h.id);
+  const allyIds=allies().filter(h=>h.assign==="城勤務"&&!h.busy&&!h.injured).map(h=>h.id);
+  const allyUnits=takeFromPool(G.troopPool,poolTotal(G.troopPool),null);syncTroopTotal();
+  const b=makeBattle("defense",null,allyUnits,allyIds,ui.defPolicy||"normal");
+  b.enemyMax=enemyUnits.length;b.enemyQuality=.85+threatLevel()*.035;b.enemyIds=enemyIds;
+  b.enemyUnits=enemyUnits;placeUnits(b.enemyUnits,"enemy");placeHeroines(b,enemyIds,"enemy");syncTroops(b);
+  enemyIds.forEach(id=>{const h=heroine(id);h.busy=b.id;resetTransient(h)});
+  blog(b,"討伐軍が魔王城に攻め込んできた！ 敵は"+unitSummary(b,"enemy"));
+  log("⚠ 討伐軍襲撃（第"+scale+"波・"+wave.name+"・兵力"+enemyUnits.length+"／脅威度"+threatLevel()+"）");
+  ui.battle=b.id;
+}
+function blog(b,msg){b.log.unshift(msg);b.log=b.log.slice(0,30)}
+
+/* ===== 戦闘シミュレーション v2：横隊の押し合い =====
+   ・兵は「前へ歩く→近くの敵を見つける→射程なら止まって殴る→重なれば押し返す」だけで動く。
+   ・見るのは近傍マスだけなので、計算量は兵数にほぼ比例（数百〜千体でも軽い）。
+   ・ヒロインは前列に立つ大柄な兵。敵ヒロインが近くにいれば自然と一騎打ちになる（会敵の強制はしない）。
+   ・士気＝残兵の割合×将の健在度。崩れた軍は全滅せず、画面端へ撤退して生き延びる。
+   ・物理は1/30秒刻みで連続して進め、battleTick（1秒ごと）は経験値・士気・決着判定だけを行う。 */
+const BW=1000,BH=500,BCELL=18,BCOLS=Math.ceil(BW/BCELL)+1,BROWS=Math.ceil(BH/BCELL)+1;
+const SEEK=40,SDT=1/30,V0=34,FLEE=.97,CHASE=1.0,AURA=40;
+const DMG_SCALE=1.1,HH=.4,MH=.198;   /* 全体倍率／ヒロイン同士／雑兵→ヒロイン */
+const MORALE_BREAK=30;
+const TYPE_R={goblin:4.2,soldier:4.2,orc:5.2,knight:5.2,ogre:6.4,paladin:6.4};
+const bhead=new Int32Array(BCOLS*BROWS);let bnxt=new Int32Array(2048);
+const bc=(v,m)=>Math.min(m-1,Math.max(0,(v/BCELL)|0));
+function bgrid(A){
+  bhead.fill(-1);if(bnxt.length<A.length)bnxt=new Int32Array(A.length*2);
+  for(let i=0;i<A.length;i++){const u=A[i],c=bc(u.x,BCOLS)+bc(u.y,BROWS)*BCOLS;bnxt[i]=bhead[c];bhead[c]=i}
+}
+function moraleOf(b,side){
+  ensureSim(b);
+  const s=side==="ally"?0:1;
+  const n=s===0?b.allyTroops:b.enemyTroops,mx=Math.max(1,s===0?b.allyMax:b.enemyMax);
+  const ids=s===0?b.allyIds:b.enemyIds,hi=b.sim.hInit[s];
+  const hf=hi?ids.filter(id=>heroine(id).hp>0).length/hi:1;
+  const shock=s===0?(b.shockA||0):(b.shockE||0);
+  return clamp(100*clamp(n/mx,0,1)*(.75+.25*hf)-shock*.5,0,100);
+}
+function addShock(b,side,v){
+  if(side==="ally")b.shockA=Math.max(0,(b.shockA||0)+v);
+  else b.shockE=Math.max(0,(b.shockE||0)+v);
+}
+function escN(b,side){return (side==="ally"?b.allyUnits:b.enemyUnits).filter(u=>u.hp>0&&u.escaped).length}
+/* --- 初期配置：重い兵ほど前列、ヒロインは前列に等間隔、魔王は2列目中央 --- */
+function ensureSim(b){
+  if(b.sim&&b.sim.v===2)return;
+  b.sim={v:2,hs:{},hInit:[0,0]};
+  layoutArmy(b,b.allyUnits,b.allyIds,0);layoutArmy(b,b.enemyUnits,b.enemyIds,1);
+  b.defLineX=b.type==="invasion"?BW/2+90:BW/2-90;
+  b.sim.hInit=[b.allyIds.length,b.enemyIds.length];
+  b.shockA=b.shockA||0;b.shockE=b.shockE||0;
+}
+function layoutArmy(b,units,ids,s){
+  const mobs=units.filter(u=>u.hp>0&&!u.escaped).sort((a,c)=>c.max-a.max);
+  const demon=s===0&&b.type==="defense"&&G.demonHp>0;
+  const tot=mobs.length+ids.length+(demon?1:0);
+  if(!tot)return;
+  const avgR=mobs.length?mobs.reduce((q,u)=>q+(TYPE_R[u.t]||4.2),0)/mobs.length:4.2;
+  const d=Math.max(avgR*2.3,9.5),maxW=Math.floor((BH-24)/d),maxRanks=Math.floor((BW/2-130)/d);
+  const w=Math.min(maxW,Math.max(12,Math.round(Math.sqrt(tot*3)),Math.ceil(tot/maxRanks)));
+  const r0=Math.min(w,tot),hSlot=new Map();
+  ids.forEach((id,h)=>{let k=Math.min(r0-1,Math.floor((h+.5)*r0/ids.length));while(hSlot.has(k))k=(k+1)%tot;hSlot.set(k,id)});
+  let dSlot=-1;
+  if(demon){ /* 魔王は軍勢の一番後ろ、中央に立つ */
+    const lastRank=Math.ceil(tot/w)-1,inLast=tot-lastRank*w;
+    dSlot=lastRank*w+Math.floor(inLast/2);
+    while(hSlot.has(dSlot))dSlot=lastRank*w+(dSlot-lastRank*w+1)%inLast;
+  }
+  let mi=0;
+  for(let i=0;i<tot;i++){
+    const rank=Math.floor(i/w),k=i%w,inR=Math.min(w,tot-rank*w);
+    const y=BH/2+(k-(inR-1)/2)*d,x=s===0?BW/2-90-rank*d:BW/2+90+rank*d;
+    let body,mob=false;
+    if(hSlot.has(i)){const hid=hSlot.get(i);body=b.sim.hs[hid]={startHpRatio:heroine(hid).hp/heroine(hid).maxHp}}
+    else if(i===dSlot)body=b.sim.hs.__demon={};
+    else{body=mobs[mi++];mob=true}
+    if(!body)continue;
+    body.x=x;body.y=y;body.homeX=x;body.homeY=y;body.cd=Math.random();body.fl=0;body.slow=0;
+    if(mob){body.r=TYPE_R[body.t]||4.2;body.m=Math.pow(body.r/4.2,2);body.cdm=1}
+    else{body.duel=null;body.dt=0}
+  }
+}
+function bodiesOf(b){
+  const A=[];
+  b.allyUnits.forEach(u=>{if(u.hp>0&&!u.escaped){u.s=0;
+    const d=UNIT_TYPES[u.t],lv=b.type==="defense"?defLv():0;
+    u.atk=d.atk*(1+lv*.02);u.def=d.def+lv*.4;A.push(u)}});
+  b.enemyUnits.forEach(u=>{if(u.hp>0&&!u.escaped){u.s=1;A.push(u)}});
+  const hs=b.sim.hs;
+  const addH=(id,s)=>{
+    const h=heroine(id);if(h.hp<=0||!hs[id])return;
+    const o=hs[id],lv=(s===0&&b.type==="defense")?defLv():0;
+    Object.assign(o,{id:id,s:s,hero:true,hp:h.hp,atk:heroineAtk(h)*(1+lv*.02),def:heroineDef(h)+lv*.4,r:7.6,m:10,cdm:.8,cmd:h.stats[2],fleeing:!!h._fleeing});
+    A.push(o);
+  };
+  b.allyIds.forEach(id=>addH(id,0));b.enemyIds.forEach(id=>addH(id,1));
+  if(b.type==="defense"&&G.demonHp>0&&hs.__demon){
+    Object.assign(hs.__demon,{id:"__demon",s:0,hero:true,demon:true,hp:G.demonHp,atk:DEMON.atk+meta.alloc.hp*1.5,def:DEMON.def,r:9,m:16,cdm:1,cmd:0});
+    A.push(hs.__demon);
+  }
+  return A;
+}
+function bhit(b,u,v,aur){
+  let a=calcDamage(u.atk,v.def)*DMG_SCALE;
+  if(!u.hero){let m=1;for(const o of aur[u.s])if(Math.abs(o.x-u.x)<AURA&&Math.abs(o.y-u.y)<AURA)m=Math.max(m,1+Math.min(.4,o.cmd*.012));a*=m}
+  if(v.hero)a*=u.hero?HH:MH;
+  if(b.policy==="capture"&&u.s===0&&v.s===1)a*=v.hero?.88:.96; /* 捕獲優先は手加減する */
+  v.fl=.1;
+  /* 攻撃を受けると足が止まる。撤退中は特に強く止まり、追撃で捕まえやすくなる */
+  if(v.hero){ /* ヒロインは被弾で大きく足が止まる */
+    if(v.fleeing){v.slow=.61;v.slowAmt=.34}else{v.slow=.5;v.slowAmt=.35}
+  }else if(v.fleeing){v.slow=.3;v.slowAmt=.35}
+  else{v.slow=.15;v.slowAmt=.5}
+  if(v.demon){G.demonHp-=a;v.hp=G.demonHp;if(G.demonHp<=0){G.demonHp=0;gameOver()}}
+  else if(v.hero){const h=heroine(v.id);if(v.s===0)damageAlly(b,h,a);else damageEnemy(b,h,a);v.hp=h.hp}
+  else v.hp-=a;
+  if(u.hero&&v.hero){
+    if(!(u.dt>0)||u.duel!==v.id)u.t0=b.time;
+    if(!(v.dt>0)||v.duel!==u.id)v.t0=b.time;
+    u.duel=v.id;u.dt=1.2;v.duel=u.id;v.dt=1.2;
+  }
+}
+function escapeHeroine(b,id,side){
+  const h=heroine(id);h.busy=null;resetTransient(h);
+  if(side==="enemy"){
+    addShock(b,"enemy",8);b.enemyIds=b.enemyIds.filter(x=>x!==id);
+    blog(b,def(id).name+"は戦場を離脱して逃げ延びた");
+  }else{
+    if(h.hp<h.maxHp*.5){h.injured=true;h.assign="休養"}
+    b.allyIds=b.allyIds.filter(x=>x!==id);
+    blog(b,def(id).name+"は後退して戦場を離れた");
+  }
+}
+/* --- 1/30秒の物理ステップ ---
+   ・攻め側だけが前進し、守り側は持ち場で受け止める（持ち場から大きく前へは出ない）。
+   ・敵を見つけられない側面の兵は、敵陣へ抜けずに戦線へ斜めに詰める。
+   ・敵ヒロインは殿：軍が撤退しても兵が逃げ切るか深手になるまで最前線で踏ん張る。
+   ・逃げる側は追う側より少し遅く、攻撃を受けると足が止まるので追撃が捕まる。 */
+function stepBattle(b){
+  if(b.done||G.over)return;
+  ensureSim(b);
+  const A=bodiesOf(b),rt=[b.retreating==="ally",b.retreating==="enemy"];
+  const defender=b.type==="invasion"?1:0;
+  const aur=[A.filter(o=>o.hero&&!o.demon&&o.s===0),A.filter(o=>o.hero&&!o.demon&&o.s===1)];
+  const enemyMobLeft=A.filter(o=>o.s===1&&!o.hero&&o.hp>0).length;
+  /* 各軍の戦線と横幅。端の1体に引きずられないよう前から5%の位置を使う。
+     逃走中のヒロインだけが残った場合も追撃先として数える */
+  const front=[-Infinity,Infinity],yMin=[Infinity,Infinity],yMax=[-Infinity,-Infinity];
+  for(let side=0;side<2;side++){
+    const xs=[],ys=[];
+    for(const u of A)if(u.hp>0&&u.s===side){xs.push(u.x);ys.push(u.y)}
+    if(!xs.length)continue;
+    xs.sort((a,b)=>a-b);ys.sort((a,b)=>a-b);
+    const q=f=>Math.floor(f*(xs.length-1));
+    front[side]=side===0?xs[q(.95)]:xs[q(.05)];
+    yMin[side]=ys[q(.05)];yMax[side]=ys[q(.95)];
+  }
+  bgrid(A);
+  const capture=b.policy==="capture";
+  for(const u of A){
+    u.cd-=SDT;u.fl-=SDT;u.slow=Math.max(0,(u.slow||0)-SDT);u.slowCd=Math.max(0,(u.slowCd||0)-SDT);if(u.hero)u.dt-=SDT;
+    if(u.homeX===undefined){u.homeX=u.x;u.homeY=u.y}
+    const dirx=u.s===0?1:-1;
+    const slowF=u.slow>0?(u.slowAmt||.5):1;
+    let flee=false;
+    if(u.hero&&!u.demon){
+      const h=heroine(u.id);
+      if(u.s===1){
+        const startRatio=u.startHpRatio||1;
+        const covering=rt[1]&&enemyMobLeft>Math.max(2,b.enemyMax*.35)&&h.hp>=h.maxHp*Math.min(.38,startRatio*.8);
+        if(covering){
+          b._hold=b._hold||{};
+          if(!b._hold[u.id]){b._hold[u.id]=true;blog(b,def(u.id).name+"は兵士を逃がすため最前線で踏ん張っている")}
+        }
+        flee=u.fleeing||(rt[1]&&!covering)||(h.hp<h.maxHp*.2&&h.hp<h.maxHp*startRatio*.7);
+      }else{
+        flee=u.fleeing||rt[0]||(h.hp<h.maxHp*.45&&h.hp<h.maxHp*(u.startHpRatio||1)*.8); /* 味方ヒロインは早めに下がる */
+      }
+      if(flee&&!u.fleeing){u.fleeing=true;h._fleeing=true}
+    }else if(!u.hero)flee=rt[u.s];
+    if(flee){
+      u.fleeing=true;
+      const fsp=(u.hero?V0*1.06:V0*clamp((u.speed||1.45)/1.45,.75,1.15)*FLEE)*slowF;
+      u.x-=dirx*fsp*SDT;continue;
+    }
+    let best=null,bd=1e9;
+    const rr=Math.ceil(SEEK/BCELL);
+    const cx=bc(u.x,BCOLS),cy=bc(u.y,BROWS);
+    for(let gy=Math.max(0,cy-rr);gy<=Math.min(BROWS-1,cy+rr);gy++)
+      for(let gx=Math.max(0,cx-rr);gx<=Math.min(BCOLS-1,cx+rr);gx++)
+        for(let j=bhead[gx+gy*BCOLS];j>=0;j=bnxt[j]){
+          const v=A[j];if(v.s===u.s||v.hp<=0)continue;
+          const ex=v.x-u.x,ey=v.y-u.y;let q=ex*ex+ey*ey;
+          const lim=SEEK;
+          if(q>lim*lim)continue;
+          if(u.hero&&v.hero)q*=.35;          /* ヒロインは近くの敵ヒロインを自然と意識する */
+          if(capture&&u.s===0&&v.hero&&v.s===1)q*=.55; /* 捕獲優先では近くのヒロインへ少し寄る */
+          if(q<bd){bd=q;best=v}
+        }
+    const sp0=u.hero?V0:V0*clamp((u.speed||1.45)/1.45,.75,1.15);
+    let mx=dirx,my=0,sp=sp0;
+    if(u.demon){
+      if(best&&Math.hypot(best.x-u.x,best.y-u.y)<=u.r+best.r+2.5&&u.cd<=0){u.cd=u.cdm;bhit(b,u,best,aur)}
+      const ex=u.homeX-u.x,ey=u.homeY-u.y,dd=Math.hypot(ex,ey);
+      if(dd>4){mx=ex/dd;my=ey/dd;sp=sp0*.45}else sp=0;
+    }else if(best){
+      const ex=best.x-u.x,ey=best.y-u.y,dd=Math.hypot(ex,ey)||1;
+      mx=ex/dd;my=ey/dd;
+      if(dd<=u.r+best.r+2.5){
+        sp=sp0*.12; /* 殴りながらの押し込みはかなり控えめに。前線はあまり動かない */
+        if(u.cd<=0){u.cd=u.cdm;bhit(b,u,best,aur)}
+      }else if(rt[best.s])sp=sp0*CHASE; /* 撤退する敵を追う。逃げる側より少し速い */
+    }else if(u.s===defender&&!rt[1-u.s]){
+      /* 守り側は受け止めラインを越えて攻め出ないが、後列も実際の敵前線のすぐ後ろへ詰める。
+         待機位置が索敵範囲の外だと棒立ちになるため、敵前線から25の位置を基準にする */
+      const line=b.defLineX!==undefined?b.defLineX:(u.s===0?BW/2-90:BW/2+90);
+      const foe=1-u.s; /* 前列・後列の区別はしない。全員が同じ戦線へ詰める */
+      const desiredX=u.s===0?Math.min(line,front[foe]-25)
+                             :Math.max(line,front[foe]+25);
+      let desiredY=u.homeY;
+      if(isFinite(yMin[foe])){
+        const center=(yMin[foe]+yMax[foe])/2;
+        desiredY=center+(clamp(u.homeY,yMin[foe],yMax[foe])-center)*.8; /* 側面からも斜めに詰める */
+      }
+      const ex=desiredX-u.x,ey=desiredY-u.y,dd=Math.hypot(ex,ey);
+      if(dd>4){mx=ex/dd;my=ey/dd;sp=sp0*.85}else sp=0;
+    }else{
+      /* 攻め側：敵の戦線まで前進し、側面の兵は横幅の中へ斜めに詰める（奥へ抜けない） */
+      const foe=1-u.s;
+      const desiredX=foe===1?front[1]-8:front[0]+8; /* 前列・後列の区別はしない */
+      const desiredY=isFinite(yMin[foe])?clamp(u.homeY,yMin[foe],yMax[foe]):u.y;
+      const ex=desiredX-u.x,ey=desiredY-u.y,dd=Math.hypot(ex,ey);
+      if(isFinite(desiredX)&&dd>4){mx=ex/dd;my=ey/dd;sp=sp0}else sp=0;
+    }
+    u.x+=mx*sp*slowF*SDT;u.y+=my*sp*slowF*SDT;
+    if(u.s===defender&&!rt[u.s]&&!rt[1-u.s]&&!u.demon){
+      /* 守り側は受け止めラインから大きく前へ出ない。相手が撤退したら追撃は止めない */
+      const line=b.defLineX!==undefined?b.defLineX:(u.s===0?BW/2-90:BW/2+90);
+      if(u.s===0)u.x=Math.min(u.x,line+20);else u.x=Math.max(u.x,line-20);
+    }
+  }
+  for(let it=0;it<3;it++){
+    bgrid(A);
+    for(let i=0;i<A.length;i++){
+      const u=A[i],cx=bc(u.x,BCOLS),cy=bc(u.y,BROWS);
+      for(let gy=Math.max(0,cy-1);gy<=Math.min(BROWS-1,cy+1);gy++)
+        for(let gx=Math.max(0,cx-1);gx<=Math.min(BCOLS-1,cx+1);gx++)
+          for(let j=bhead[gx+gy*BCOLS];j>=0;j=bnxt[j]){
+            if(j<=i)continue;
+            const v=A[j],ex=v.x-u.x,ey=v.y-u.y,d2=ex*ex+ey*ey,rs=u.r+v.r;
+            if(d2>=rs*rs)continue;
+            const d=Math.sqrt(d2)||.01,p=(rs-d)*.35,nx=ex/d||0,ny=ey/d||(Math.random()-.5);
+            const su=(1/u.m)/(1/u.m+1/v.m),sv=1-su;
+            /* ヒロインは押し流されにくい。特に上下方向へ流れる動きを抑える */
+            const suX=su*(u.hero?.6:1),svX=sv*(v.hero?.6:1);
+            const suY=su*(u.hero?.3:1),svY=sv*(v.hero?.3:1);
+            u.x-=nx*p*suX;u.y-=ny*p*suY;v.x+=nx*p*svX;v.y+=ny*p*svY;
+          }
+    }
+  }
+  const esc=[];
+  for(const u of A){
+    const edge=u.x<=2||u.x>=BW-2;
+    if(u.hero){if(u.fleeing&&!u.demon&&u.hp>0&&edge)esc.push(u)}
+    else if(u.hp>0&&rt[u.s]&&edge)u.escaped=true;
+    u.x=clamp(u.x,0,BW);u.y=clamp(u.y,u.r,BH-u.r);
+  }
+  esc.forEach(o=>escapeHeroine(b,o.id,o.s===0?"ally":"enemy"));
+  b.allyUnits=b.allyUnits.filter(u=>u.hp>0);b.enemyUnits=b.enemyUnits.filter(u=>u.hp>0);
+}
+/* --- 1秒ごと：経験値・士気・決着 --- */
+function battleTick(b){
+  if(b.done||G.over)return;
+  ensureSim(b);
+  b.time++;
+  syncTroops(b);
+  if(b.time%5===0&&b.type==="defense"&&b.allyTroops<=0)
+    blog(b,"魔王が最奥で討伐軍を迎え撃っている（魔王HP "+Math.max(0,Math.ceil(G.demonHp))+"）");
+  b.allyIds.forEach(id=>gainExp(heroine(id),.6));
+  const mA=moraleOf(b,"ally"),mE=moraleOf(b,"enemy");
+  b.moraleA=Math.round(mA);b.moraleE=Math.round(mE);
+  b.shockA=Math.max(0,(b.shockA||0)-.15);b.shockE=Math.max(0,(b.shockE||0)-.15);
+  b.breakE=mE<(b.type==="defense"?42:MORALE_BREAK)?(b.breakE||0)+1:0; /* 魔王城攻略側は早めに退く */
+  if(!b.retreating&&(b.enemyTroops<=0||b.breakE>=2)){
+    b.retreating="enemy";
+    blog(b,b.type==="defense"?"討伐軍の士気が崩れ、退却し始めた":"敵軍の士気が崩れ、撤退し始めた。追撃の好機だ");
+  }
+  if(b.type==="invasion"&&!b.retreating&&mA<MORALE_BREAK&&!b._warnA){
+    b._warnA=true;blog(b,"⚠ 魔族軍の士気が低下している。撤退も検討しよう（味方は士気崩壊しない）");
+  }
+  if(b.time>420&&!b.retreating){
+    b.retreating=b.type==="defense"?"enemy":(b.allyTroops<b.enemyTroops?"ally":"enemy");
+    blog(b,"戦線が膠着したため、劣勢側が撤退し始めた");
+  }
+  const eLeft=b.enemyIds.filter(id=>heroine(id).hp>0).length;
+  const aLeft=b.allyIds.filter(id=>heroine(id).hp>0).length;
+  if(b.retreating==="ally"&&b.allyTroops<=0&&aLeft===0){endBattle(b,"lose");return}
+  if(b.retreating==="enemy"&&b.enemyTroops<=Math.max(3,b.enemyMax*.05)&&eLeft===0){endBattle(b,"win");return}
+  if(b.retreating==="ally"&&b.allyTroops<=Math.max(3,b.allyMax*.05)&&aLeft===0){endBattle(b,"lose");return}
+  if(b.enemyTroops<=0&&eLeft===0){endBattle(b,"win");return}
+  if(b.type==="invasion"&&b.allyTroops<=0&&aLeft===0){endBattle(b,"lose");return}
+  if(b.type==="defense"&&b.enemyTroops<=0&&eLeft===0){endBattle(b,"win");return}
+}
+function damageAlly(b,h,dmg){
+  if(h.hp<=0)return;
+  h.hp-=dmg;
+  if(h.hp<=0){
+    h.hp=0;
+    resetTransient(h);addShock(b,"ally",18);addShock(b,"enemy",-10);
+    if(Math.random()<.12){
+      h.status="dead";h.busy=null;
+      blog(b,def(h.id).name+"は戦死した…");
+      log("✝ "+def(h.id).name+"が戦死した");
+    }else{
+      h.injured=true;h.assign="休養";
+      blog(b,def(h.id).name+"は負傷して戦線を離脱した");
+    }
+  }
+}
+function captureTechniqueBonus(b){
+  /* 戦った魔族ヒロインの技巧が捕縛を左右する。一番技巧の高い子が主で、他は補助 */
+  const tech=b.allyIds.map(id=>heroine(id).stats[3]).sort((a,c)=>c-a);
+  if(!tech.length)return 0;
+  return Math.min(.3,tech[0]*.009+tech.slice(1).reduce((sum,v)=>sum+v,0)*.0035);
+}
+function damageEnemy(b,h,dmg){
+  if(h.hp<=0||h.status!=="enemy")return;
+  h.hp-=dmg;
+  if(h.hp>0)return;
+  h.hp=0;
+  resetTransient(h);addShock(b,"enemy",18);addShock(b,"ally",-10);
+  /* HP0では捕縛か死亡のみ。逃走はない */
+  const capture=b.policy==="capture";
+  const majority=clamp((b.allyTroops+1)/(b.enemyTroops+1),.4,3);
+  const townWork=b.town?G.towns[b.town].work:0;
+  const soul=meta.soul[h.id]||0;
+  let capRate=.28+(capture?.18:0)+(majority-1)*.08+townWork*.12+soul*.05+meta.alloc.cap*.03
+    +captureTechniqueBonus(b)-h.stats[3]*.006;
+  capRate=clamp(capRate,.05,.95);
+  const r=Math.random();
+  h.busy=null;
+  if(r<capRate){
+    h.status="prisoner";h.prison={race:"demon",boost:false,progress:0};if(!G.prisonQueue.includes(h.id))G.prisonQueue.push(h.id);
+    blog(b,"⛓ "+def(h.id).name+"を捕縛した！");
+    log("⛓ "+def(h.id).name+"を捕らえた。牢獄で悪堕ち先を選ぼう");
+  }else{
+    h.status="dead";
+    blog(b,def(h.id).name+"は力尽きて倒れた…");
+    log("✝ 敵ヒロイン"+def(h.id).name+"が死亡した");
+  }
+}
+function endBattle(b,result){
+  b.done=true;
+  setTimeout(()=>autoAssignAll(false),0);
+  syncTroops(b);
+  returnToPool(G.troopPool,b.allyUnits);syncTroopTotal();
+  b.allyIds.forEach(id=>{const h=heroine(id);h.busy=null;resetTransient(h)});
+  b.enemyIds.forEach(id=>{const h=heroine(id);if(h.busy===b.id)h.busy=null;resetTransient(h)});delete b._hold;delete b._warnA;
+  /* 生き残った敵兵は出身の町へ戻る（町が落ちた場合は避難先へ） */
+  const refuge=TOWN_DEFS.find(x=>!G.towns[x.id].owned&&x.id!==b.town);
+  b.enemyUnits.filter(u=>u.hp>0).forEach(u=>{
+    let dest=u.origin||b.town;
+    if(b.type==="invasion"&&result==="win"&&dest===b.town)dest=refuge?refuge.id:null;
+    if(dest&&G.towns[dest])G.towns[dest].pool[u.t]=(G.towns[dest].pool[u.t]||0)+1;
+  });
+  if(b.type==="invasion"){
+    const t=TOWN_DEFS.find(x=>x.id===b.town);
+    if(result==="win"){
+      G.towns[t.id].owned=true;
+      const refuge=TOWN_DEFS.find(x=>!G.towns[x.id].owned);
+      Object.values(G.heroines).filter(h=>h.status==="enemy"&&h.town===t.id&&!h.busy)
+        .forEach(h=>{
+          /* 参戦せず療養していた深手ヒロインは、町制圧時に確率で確保できる。
+             傷が深いほど、捕獲優先・事前工作があるほど確保しやすい */
+          if((b.restingIds||[]).includes(h.id)){
+            const rate=!refuge?1:clamp(.38+(.35-h.hp/h.maxHp)*.8+(b.policy==="capture"?.1:0)
+              +G.towns[t.id].work*.12+(meta.soul[h.id]||0)*.05+meta.alloc.cap*.03
+              +captureTechniqueBonus(b)-h.stats[3]*.006,.1,.9);
+            if(Math.random()<rate){
+              h.status="prisoner";h.busy=null;h.prison={race:"demon",boost:false,progress:0};if(!G.prisonQueue.includes(h.id))G.prisonQueue.push(h.id);resetTransient(h);
+              blog(b,"⛓ 療養中だった"+def(h.id).name+"を確保した！");
+              log("⛓ 療養中だった"+def(h.id).name+"を確保した。牢獄で悪堕ち先を選ぼう");
+              return;
+            }
+            if(refuge){h.town=refuge.id;h.hp=Math.max(h.hp,h.maxHp*.5);
+              blog(b,def(h.id).name+"は療養中だったが、混乱に乗じて"+refuge.name+"へ逃れた");
+              log(def(h.id).name+"は"+refuge.name+"へ逃れた")}
+            return;
+          }
+          if(refuge){h.town=refuge.id;h.hp=Math.max(h.hp,h.maxHp*.5);
+            log(def(h.id).name+"は"+refuge.name+"へ逃れた")}
+        });
+      const rewardM=15+t.troops*.05,rewardMat=20+t.troops*.08;
+      G.magic+=rewardM;G.material+=rewardMat;
+      blog(b,t.name+"を陥落させた！ 魔力+"+Math.floor(rewardM)+" 資材+"+Math.floor(rewardMat));
+      log("🏴 "+t.name+"を制圧した（領地 "+ownedCount()+"/"+TOWN_DEFS.length+"）");
+      if(ownedCount()>=TOWN_DEFS.length){G.clear=true;showClear()}
+    }else{
+      blog(b,t.name+"攻略は失敗した");
+      log(t.name+"攻略に失敗した");
+    }
+  }else{
+    blog(b,"魔王城を守り切った");
+    log("🛡 討伐軍を退けた");
+    G.demonHp=Math.min(demonKingMax(),G.demonHp+demonKingMax()*.3);
+  }
+  G.battles=G.battles.filter(x=>x.id!==b.id);
+  if(ui.battle===b.id)ui.battle=G.battles.length?G.battles[0].id:null;
+  b.finishedLog=b.log;G.lastBattle=b;
+}
+function retreatBattle(id){
+  const b=G.battles.find(x=>x.id===id);
+  if(!b||b.type!=="invasion"||b.retreating)return;
+  b.retreating="ally";
+  blog(b,"撤退開始。マップ端まで後退する（追撃を受ける）");
+}
+function gainExp(h,amt){
+  if(h.status!=="ally")return;
+  h.exp+=amt;
+  const need=h.level*30;
+  if(h.exp>=need){
+    h.exp-=need;h.level++;
+    const raceStat=h.race?STAT_NAMES.indexOf(RACES[h.race].stat):-1;
+    h.stats=h.stats.map((s,i)=>s+(i===raceStat?1:Math.random()<.3?1:0));
+    h.maxHp+=5;h.hp=Math.min(h.maxHp,h.hp+5);
+    log("⬆ "+def(h.id).name+"がLv"+h.level+"になった");
+  }
+}
+
+/* ===== 内政・悪堕ち ===== */
+function corruptionResistance(h){
+  const total=h.stats.reduce((sum,v)=>sum+v,0);
+  return 1+Math.max(0,total-40)*.012+ownedCount()*.04+allies().length*.03;
+}
+function tick(){
+  if(G.over||ui.paused)return;
+  G.time++;
+  const owned=ownedCount();
+  managementTick();
+  G.magic+=(.35+owned*.12+G.fac.manafurnace*.1)*fm("manafurnace")+meta.alloc.magic*.15;
+  G.material+=(.18+owned*.07+G.fac.workshop*.04)*fm("workshop");
+  /* 兵力回復：最大兵数との差に比例して漸近する。兵舎・領地・内政で速くなる */
+  syncTroopTotal();
+  const cap=troopCap();
+  const deficit=cap-(G.troops+deployedAllyCount());
+  if(deficit>0){
+    const k=(.0035+G.fac.barracks*.00035+owned*.0002)*fm("barracks");
+    G.troopCredit+=deficit*k;
+    const ratios=productionRatios();
+    while(G.troopCredit>=1&&poolTotal(G.troopPool)+deployedAllyCount()<cap){
+      G.troopCredit-=1;
+      const t=pickByRatios(ratios);
+      G.troopPool[t]=(G.troopPool[t]||0)+1;
+    }
+    syncTroopTotal();
+  }
+  /* 敵の町の守備兵力も最大まで漸近回復する */
+  TOWN_DEFS.forEach(t=>{
+    const ts=G.towns[t.id];
+    if(ts.owned)return;
+    const cur=poolTotal(ts.pool)+deployedEnemyCount(t.id);
+    const def2=t.troops-cur;
+    if(def2<=0)return;
+    ts.credit=(ts.credit||0)+def2*(.0025+t.quality*.001)*(1-.5*(ts.work||0));
+    const ratios=townRatios(t);
+    while(ts.credit>=1&&poolTotal(ts.pool)+deployedEnemyCount(t.id)<t.troops){
+      ts.credit-=1;
+      const ut=pickByRatios(ratios);
+      ts.pool[ut]=(ts.pool[ut]||0)+1;
+    }
+  });
+  /* 配置効果 */
+  allies().forEach(h=>{
+    if(h.busy)return;
+    gainExp(h,.12);
+    if(h.assign==="休養"){h.hp=Math.min(h.maxHp,h.hp+h.maxHp*.02*(1+G.fac.infirmary*.3)*fm("infirmary"));if(h.hp>h.maxHp*.6)h.injured=false}
+    else h.hp=Math.min(h.maxHp,h.hp+h.maxHp*.0004); /* 自然回復はごく僅か。基本は療養で回復する */
+  });
+  /* 敵ヒロインも戦闘外の時間経過でゆっくり回復する */
+  Object.values(G.heroines).forEach(h=>{
+    if(h.status==="enemy"&&!h.busy&&h.hp>0)h.hp=Math.min(h.maxHp,h.hp+h.maxHp*.002);
+  });
+  /* 悪堕ち進行：魔力を燃料に進む。強い子・進んだ局面ほど抵抗が強く、時間も魔力もかかる。
+     看守の魔力は速度だけでなく魔力消費の効率も上げる。魔力が足りないと進行は鈍る */
+  const active=prisonQueue(); /* 自動で進行。キュー前方の子ほど速く、魔力も優先配分される */
+  if(active.length){
+    const warden=assignPower("城勤務",1);
+    const total=.55+Math.sqrt(warden)*.18;
+    const efficiency=1/(1+warden*.015);
+    const weights=active.map((h,i)=>1/(1+i*.7)); /* 先頭が通常速度、後ろほどゆっくり進む */
+    active.forEach((h,i)=>{
+      const resist=corruptionResistance(h);
+      const boost=!!h.prison.boost;
+      const share=weights[i];
+      const cost=(boost?1.5:.25)*Math.pow(resist,1.6)*efficiency*(.4+.6*share);
+      const paid=Math.min(G.magic,cost);G.magic-=paid;
+      const fuel=cost>0?paid/cost:1;
+      let speed=total*share*(boost?3.5:1)/resist*(.25+.75*fuel);
+      speed*=1+(meta.soul[h.id]||0)*.25;
+      h.prison.progress+=speed*rnd(.8,1.25);
+      if(h.prison.progress>=100)completeCorruption(h);
+    });
+  }
+  /* 襲撃タイマー */
+  if(!G.battles.some(b=>b.type==="defense")){
+    if(G.time%30===0)autoAssignAll(false);
+  G.raidTimer--;
+    if(G.raidTimer<=0){const w=nextWave();startRaid();G.raidTimer=w.interval}
+  }
+  G.battles.slice().forEach(battleTick);
+  save();
+}
+function completeCorruption(h){
+  G.prisonQueue=(G.prisonQueue||[]).filter(id=>id!==h.id);
+  h.status="ally";h.race=h.prison.race;h.assign="城勤務";h.injured=false;autoAssignAll(false);
+  const idx=STAT_NAMES.indexOf(RACES[h.race].stat);
+  h.stats[idx]+=4;h.maxHp+=10;h.hp=h.maxHp;
+  meta.soul[h.id]=(meta.soul[h.id]||0)+1;
+  log("💜 "+def(h.id).name+"が"+RACES[h.race].name+"して眷属になった！");
+  save();
+}
+function gameOver(){
+  G.over=true;
+  const pts=2+ownedCount()*2+allies().length+prisoners().length;
+  meta.best=Math.max(meta.best,ownedCount());
+  showReincarnation(pts);
+}
+function showReincarnation(pts){
+  let alloc={hp:0,cap:0,troops:0,magic:0};
+  const labels={hp:"魔王の体躯（HP・攻撃少し）",cap:"闇の威圧（捕縛率）",troops:"魔物の繁殖（兵力上限）",magic:"魔力の器（魔力生産）"};
+  function draw(){
+    const left=pts-Object.values(alloc).reduce((a,b)=>a+b,0);
+    $("overlay").style.display="flex";
+    $("overlay").innerHTML='<div class="box"><h2>魔王は討たれた…</h2>'+
+      '<p class="muted">'+meta.loop+'周目終了。制圧した町 '+ownedCount()+'/'+TOWN_DEFS.length+'（最高 '+meta.best+'/'+TOWN_DEFS.length+'）<br>'+
+      '転生ポイント <b>'+left+'</b> を振り分けて、次の周回へ。魂の汚染は引き継がれ、堕とした子ほど次は堕ちやすくなる。</p>'+
+      Object.keys(labels).map(k=>'<div class="alloc"><span>'+labels[k]+'（現在 '+meta.alloc[k]+'）</span>'+
+        '<span><button data-k="'+k+'" data-d="-1">−</button> <b>'+alloc[k]+'</b> <button data-k="'+k+'" data-d="1">＋</button></span></div>').join("")+
+      '<button class="primary" id="reinc" style="width:100%;margin-top:10px">転生して再開</button></div>';
+    $("overlay").querySelectorAll("button[data-k]").forEach(btn=>btn.onclick=()=>{
+      const k=btn.dataset.k,d=+btn.dataset.d;
+      const left2=pts-Object.values(alloc).reduce((a,b)=>a+b,0);
+      if(d>0&&left2<=0)return;
+      alloc[k]=Math.max(0,alloc[k]+d);draw();
+    });
+    $("reinc").onclick=()=>{
+      Object.keys(alloc).forEach(k=>meta.alloc[k]+=alloc[k]);
+      meta.loop++;$("overlay").style.display="none";
+      newGame();ui.picked=null;save();render();
+    };
+  }
+  draw();
+}
+function showClear(){
+  $("overlay").style.display="flex";
+  $("overlay").innerHTML='<div class="box"><h2>大陸制覇！</h2><p class="muted">'+TOWN_DEFS.length+'の町すべてを落とした。試作版はここまで。'+
+    'このまま眺めるか、転生して次の周回でより速く制圧できるか試してみよう。</p>'+
+    '<div class="row"><button class="primary" id="cont">このまま続ける</button>'+
+    '<button id="reinc2">転生する</button></div></div>';
+  $("cont").onclick=()=>$("overlay").style.display="none";
+  $("reinc2").onclick=()=>{gameOver()};
+}
+
+/* ===== 描画 ===== */
+function hpBar(h,enemy){
+  const pct=clamp(h.hp/h.maxHp*100,0,100);
+  return '<div class="bar '+(enemy?"ehp":"hp")+'"><i style="width:'+pct+'%"></i></div>';
+}
+function heroineCard(h,enemy){
+  const d=def(h.id);
+  const raceTag=h.race?'<span class="tag '+RACES[h.race].cls+'">'+RACES[h.race].name+'</span>':"";
+  return '<div class="card"><h3>'+d.name+' <span class="muted">'+d.job+'</span> '+raceTag+'</h3>'+
+    '<div class="stats"><span>Lv'+h.level+'</span>'+h.stats.map((s,i)=>'<span>'+STAT_NAMES[i]+s+'</span>').join("")+
+    '<span>攻撃'+heroineAtk(h).toFixed(0)+'</span><span>防御'+heroineDef(h).toFixed(0)+'</span>'+
+    (h.injured?'<span style="color:var(--red)">負傷</span>':"")+(h.busy?'<span>出撃中</span>':"")+'</div>'+
+    hpBar(h,enemy)+'<div class="muted">HP '+Math.ceil(h.hp)+'/'+h.maxHp+'</div></div>';
+}
+function render(){
+  const intel=assignCount("工作")>0;
+  const raidInfo=G.battles.some(b=>b.type==="defense")?'<b class="warn">⚠ 襲撃中</b>':
+    intel?'<b>次の襲撃まで約'+Math.max(0,G.raidTimer)+'秒（'+nextWave().name+'）</b>':'<b>襲撃時期不明（工作配置で判明）</b>';
+  const threatHtml='　脅威度 <b>'+threatLevel()+'</b>';
+  $("res").innerHTML=
+    '<b>'+meta.loop+'周目</b><b>領地 '+ownedCount()+'/'+TOWN_DEFS.length+'</b>'+
+    '<b>魔力 '+Math.floor(G.magic)+'</b><b>資材 '+Math.floor(G.material)+'</b>'+
+    '<b>兵力 '+poolTotal(G.troopPool)+'/'+troopCap()+'（'+
+      Object.keys(G.troopPool).filter(k=>G.troopPool[k]>0).map(k=>UNIT_TYPES[k].name+G.troopPool[k]).join("・")+')</b>'+
+    '<b>魔王HP '+Math.ceil(G.demonHp)+'/'+demonKingMax()+'</b>'+raidInfo+threatHtml+
+    '<b>眷属 '+allies().length+'人・捕虜 '+prisoners().length+'人</b>';
+  const tabs=[["map","地図"],["heroines","ヒロイン"],["prison","牢獄"+(prisoners().length?"("+prisoners().length+")":"")],
+              ["battle","戦闘"+(G.battles.length?"("+G.battles.length+")":"")]];
+  $("tabs").innerHTML=tabs.map(t=>'<button class="'+(ui.tab===t[0]?"on":"")+'" onclick="setTab(\''+t[0]+'\')">'+t[1]+'</button>').join("")+
+    '<button onclick="togglePause()">'+(ui.paused?"▶ 再開":"⏸ 停止")+'</button>'+
+    [1,2,4].map(v=>'<button class="'+(ui.speed===v?"on":"")+'" onclick="setSpeed('+v+')">'+v+'倍速</button>').join("");
+  if(ui.tab==="map")renderMap();
+  else if(ui.tab==="heroines")renderHeroines();
+  else if(ui.tab==="prison")renderPrison();
+  else renderBattle();
+}
+function setTab(t){ui.tab=t;render()}
+function togglePause(){ui.paused=!ui.paused;render()}
+function setSpeed(v){ui.speed=v;render()}
+
+function renderMap(){
+  const t=TOWN_DEFS.find(x=>x.id===ui.town);
+  const ts=G.towns[t.id];
+  const enemyHere=Object.values(G.heroines).filter(h=>h.status==="enemy"&&h.town===t.id);
+  const picked=ui.picked||recommended(t.id);
+  const avail=allies().filter(invadable);
+  const troops=Math.floor(G.troops*ui.scale/100);
+  let html='<div class="map"><div class="castle" style="left:9%;top:50%"><div class="ic">🏰</div>魔王城</div>';
+  TOWN_DEFS.forEach(x=>{
+    const owned=G.towns[x.id].owned;
+    html+='<div class="town '+(owned?"owned":"")+(ui.town===x.id?" sel":"")+'" style="left:'+x.x+'%;top:'+x.y+'%" onclick="selectTown(\''+x.id+'\')">'+
+      '<div class="ic">'+(owned?"🏴":"🏘")+'</div>'+x.name+'<br><span class="muted">'+
+      (owned?"制圧済":"守備"+(poolTotal(G.towns[x.id].pool)+deployedEnemyCount(x.id))+"/"+x.troops)+'</span></div>';
+  });
+  html+='</div>';
+  html+='<div class="panel" style="margin-top:12px"><h3 style="margin:0 0 6px">'+t.name+(ts.owned?"（魔族領）":"")+'</h3>';
+  if(ts.owned){
+    html+='<p class="muted">この町は魔族領。資源生産に貢献している。</p>';
+  }else{
+    html+='<p class="muted">守備兵力 '+(poolTotal(ts.pool)+deployedEnemyCount(t.id))+'/'+t.troops+
+      '（'+Object.keys(ts.pool).filter(k=>ts.pool[k]>0).map(k=>UNIT_TYPES[k].name+ts.pool[k]).join("・")+'）'+
+      '</p>'+opsInfoHtml(t);
+    if(enemyHere.length)html+='<div class="grid">'+enemyHere.map(h=>heroineCard(h,true)).join("")+'</div>';
+    else html+='<p class="muted">この町に敵ヒロインはいない。</p>';
+    html+='<p>作戦規模 <b>'+ui.scale+'%</b>（兵力 '+troops+' / 残り防衛兵力 '+(Math.floor(G.troops)-troops)+'）</p>'+
+      '<input type="range" min="10" max="100" step="5" value="'+ui.scale+'" oninput="setScale(this.value)">'+
+      '<p class="muted">参加ヒロイン（侵攻の時だけ元気な子を抜擢・タップで入れ替え。残りは自動で再配置）</p><div class="row">'+
+      (avail.length?avail.map(h=>'<button class="'+(picked.includes(h.id)?"on":"")+'" onclick="togglePick(\''+h.id+'\')">'+def(h.id).name+'</button>').join(""):'<span class="muted">参加できる眷属はいない（魔物兵のみで出撃）</span>')+
+      '</div><div class="row" style="margin-top:10px">'+
+      '<button class="'+(ui.policy==="capture"?"on":"")+'" onclick="setPolicy(\'capture\')">捕獲優先</button>'+
+      '<button class="'+(ui.policy==="normal"?"on":"")+'" onclick="setPolicy(\'normal\')">通常</button>'+
+      '<button class="primary" onclick="startInvasion()" '+(troops<10?"disabled":"")+'>侵攻開始</button>'+
+      '</div>'+
+      '<p class="muted">方針は作戦開始時に決まり、戦闘中は変更できない。捕獲優先は手加減するため自軍の損耗が増えるが、HP0時の捕縛率が18ポイント上がる。参加した魔族ヒロインの技巧が高いほど捕縛しやすい。</p>';
+  }
+  html+='</div>';
+  /* 施設 */
+  const pr=productionRatios();
+  const prodText=Object.keys(pr).filter(k=>pr[k]>0).map(k=>UNIT_TYPES[k].name+Math.round(pr[k]*100)+"%").join("・");
+  const facDesc={
+    barracks:"最大兵数+20/Lv、兵力回復速度アップ。生産："+prodText+"（Lv5でオーク、Lv10でオーガ）",
+    defense:"魔王城防衛戦で味方全体の攻撃+2%/Lv・防御+0.4/Lv（現在 攻撃+"+(defLv()*2).toFixed(0)+"%・防御+"+(defLv()*.4).toFixed(1)+"）",
+    workshop:"資材生産 +0.04/秒/Lv（現在 +"+(G.fac.workshop*.04).toFixed(2)+"/秒）",
+    manafurnace:"魔力生産 +0.10/秒/Lv（現在 +"+(G.fac.manafurnace*.1).toFixed(2)+"/秒）",
+    infirmary:"療養中のヒロインの回復速度+30%/Lv（療養任務に就いた子だけが回復する）"
+  };
+  html+='<div class="panel"><h3 style="margin:0 0 8px">魔王城の施設</h3><div class="grid">'+
+    Object.keys(FAC_DEFS).map(k=>{const lv=G.fac[k],cost=facilityCost(k);
+      return '<div class="card"><h3>'+FAC_DEFS[k].name+' Lv'+lv+'</h3><p class="muted">'+facDesc[k]+'</p>'+facStaffHtml(k)+
+      (cost===null?'<button disabled>最大レベル</button>'
+        :'<button onclick="upgrade(\''+k+'\')" '+(G.material<cost?"disabled":"")+'>強化（資材'+cost+'）</button>')+'</div>'}).join("")+
+    '</div><p class="muted">魔王城防衛の方針（戦闘中は変更できない）： '+
+    '<button class="'+((ui.defPolicy||"normal")==="capture"?"on":"")+'" onclick="ui.defPolicy=\'capture\';render()">捕獲優先</button> '+
+    '<button class="'+((ui.defPolicy||"normal")==="normal"?"on":"")+'" onclick="ui.defPolicy=\'normal\';render()">通常</button></p></div>';
+  html+='<div class="panel"><h3 style="margin:0 0 8px">出来事</h3><div class="log">'+
+    (G.events.length?G.events.map(e=>'<div>'+e+'</div>').join(""):'<div class="muted">まだ何もない</div>')+'</div>'+
+    '<p class="muted">遊び方：町を選んで侵攻→敵ヒロインを捕縛→牢獄タブで悪堕ち先を選ぶ→城勤務の眷属が説得を進める→眷属は自動配置で領地拡大に励む。討伐軍の襲撃に備えて城勤務と兵力を残そう。'+
+    ' <button onclick="resetAll()">最初からやり直す</button></p></div>';
+  $("main").innerHTML=html;
+}
+function selectTown(id){ui.town=id;ui.picked=null;render()}
+function setScale(v){ui.scale=+v;ui.picked=null;render()}
+function setPolicy(p){ui.policy=p;render()}
+function togglePick(id){
+  let picked=(ui.picked||recommended(ui.town)).slice();
+  picked=picked.includes(id)?picked.filter(x=>x!==id):picked.concat(id);
+  ui.picked=picked;render();
+}
+function upgrade(k){
+  const cost=facilityCost(k);
+  if(cost===null||G.material<cost)return;
+  G.material-=cost;G.fac[k]++;
+  log("🏰 "+FAC_DEFS[k].name+"をLv"+G.fac[k]+"に強化した");
+  render();
+}
+function resetAll(){
+  if(!confirm("周回も転生強化もすべて消して最初からやり直す？"))return;
+  localStorage.removeItem("maou_meta");localStorage.removeItem("maou_game");
+  meta={loop:1,alloc:{hp:0,cap:0,troops:0,magic:0},soul:{},best:0};
+  newGame();save();render();
+}
+
+function renderHeroines(){
+  const list=allies();
+  const counts={};ASSIGNS.forEach(a=>counts[a]=list.filter(h=>!h.busy&&h.assign===a).length);counts["出撃中"]=list.filter(h=>h.busy).length;
+  let html='<div class="panel"><h3 style="margin:0 0 6px">眷属ヒロイン（'+list.length+'人）</h3>'+
+    '<div class="row" style="margin-bottom:6px"><button onclick="toggleAutoAssign()">自動配置：'+(G.autoAssign?"ON":"OFF")+'</button><button onclick="autoAssignAll(true);save();render()">今すぐ再配置</button><span class="muted">状況から必要人数を割り出し、得意分野を見て自動で割り振ります</span></div>'+
+    planHtml(counts)+
+    '<p class="muted">手動で配置を変えた子は🔒固定され、自動配置の対象外になる（🔓で解除）。ただしHPが減れば固定の子でも療養に回り、回復したら固定の持ち場へ戻る。</p>';
+  if(!list.length)html+='<p class="muted">まだ眷属はいない。敵ヒロインを捕らえて悪堕ちさせよう。</p>';
+  html+='<div class="grid">'+list.map(h=>
+    '<div>'+heroineCard(h,false)+
+    '<div class="row" style="margin-top:6px"><span class="muted">配置</span><select onchange="setAssign(\''+h.id+'\',this.value)" '+(h.busy?"disabled":"")+'>'+
+    ASSIGNS.map(a=>'<option '+(h.assign===a?"selected":"")+'>'+a+'</option>').join("")+'</select>'+
+    '<button onclick="toggleLock(\''+h.id+'\')" title="自動配置で動かさない">'+(h.locked?"🔒":"🔓")+'</button>'+
+    '<span class="muted">適性：'+bestRole(h)+'</span></div><div class="muted">'+assignDetail(h)+'</div></div>'
+  ).join("")+'</div></div>';
+  const dead=Object.values(G.heroines).filter(h=>h.status==="dead");
+  if(dead.length)html+='<div class="panel"><p class="muted">この周回で失われたヒロイン：'+dead.map(h=>def(h.id).name).join("、")+'（次の周回でまた出会える）</p></div>';
+  $("main").innerHTML=html;
+}
+function setAssign(id,a){const h=heroine(id);h.assign=a;if(a==="休養"){h.locked=false}else{h.locked=true;h.lockedRole=a}save();render()}
+
+function renderPrison(){
+  const list=prisonQueue();
+  const warden=assignPower("城勤務",1);
+  let html='<div class="panel"><h3 style="margin:0 0 6px">牢獄（捕虜 '+list.length+'人）</h3>'+
+    '<p class="muted">悪堕ちは自動で進む。カードをドラッグしてキューの順番を入れ替えると、前方の子ほど速く進み魔力も優先配分される。各ヒロインの魔力ブーストを切り替えると、魔力を大量に使って加速できる。悪堕ち先を選ばなければ悪魔化になる。城勤務の魔力合計 '+warden+' が速度と魔力消費の効率を上げる。</p>';
+  if(!list.length)html+='<p class="muted">捕虜はいない。</p>';
+  html+='<div style="display:flex;flex-direction:column;gap:8px">'+list.map((h,i)=>{
+    const d=def(h.id),p=h.prison;
+    const stage=p.progress<10?"「魔王なんかに屈するものか！」と強気だ":
+      p.progress<35?"闇の力に戸惑い、言葉が揺れている":
+      p.progress<70?"魔王の声に反応するようになってきた（"+RACES[p.race].name+"の兆しが見える）":
+      "瞳の色が変わり、堕ちる寸前だ";
+    return '<div class="card" draggable="true" style="cursor:grab" '+
+      'ondragstart="dragStartPrison(event,\''+h.id+'\')" ondragover="event.preventDefault()" ondrop="dropPrison(event,\''+h.id+'\')">'+
+      '<h3><span class="muted">⠿ '+(i+1)+'. </span>'+d.name+' <span class="muted">'+d.job+'</span></h3>'+
+      '<div class="stats">'+h.stats.map((v,j)=>'<span>'+STAT_NAMES[j]+v+'</span>').join("")+'</div>'+
+      '<p class="muted">'+stage+'</p>'+
+      '<div class="row">'+Object.keys(RACES).map(r=>'<button class="'+(p.race===r?"on":"")+'" title="'+RACES[r].desc+'" onclick="setRace(\''+h.id+'\',\''+r+'\')">'+RACES[r].name+'</button>').join("")+
+      '<button class="'+(p.boost?"primary":"")+'" onclick="toggleBoost(\''+h.id+'\')">魔力ブースト '+(p.boost?"ON":"OFF")+'</button></div>'+
+      '<p class="muted">'+RACES[p.race].desc+'</p></div>';
+  }).join("")+'</div></div>';
+  $("main").innerHTML=html;
+}
+function setRace(id,r){heroine(id).prison.race=r;save();render()}
+function toggleBoost(id){const h=heroine(id);h.prison.boost=!h.prison.boost;save();render()}
+function dragStartPrison(event,id){ui.dragPrison=id;event.dataTransfer.effectAllowed="move";event.dataTransfer.setData("text/plain",id)}
+function dropPrison(event,targetId){
+  event.preventDefault();
+  const dragId=ui.dragPrison||event.dataTransfer.getData("text/plain");
+  if(!dragId||dragId===targetId)return;
+  prisonQueue();
+  G.prisonQueue=G.prisonQueue.filter(id=>id!==dragId);
+  const at=G.prisonQueue.indexOf(targetId);
+  G.prisonQueue.splice(at<0?G.prisonQueue.length:at,0,dragId);
+  ui.dragPrison=null;save();render();
+}
+
+function hpBarHtml(h,cls){return '<div class="bar '+cls+'" style="height:8px"><i style="width:'+clamp(h.hp/h.maxHp*100,0,100)+'%"></i></div>'}
+function moraleHtml(b,side){
+  const m=Math.round(moraleOf(b,side));
+  const col=m<MORALE_BREAK?"#ef6a7a":m<55?"#f2c96b":"#7fd6a4";
+  return '<div class="muted" style="margin-top:4px">士気 '+m+(m<MORALE_BREAK?"（崩壊寸前）":"")+'</div><div class="bar" style="height:6px"><i style="width:'+m+'%;background:'+col+'"></i></div>';
+}
+function duelPanel(b){
+  const hs=(b.sim&&b.sim.hs)||{},nm=id=>id==="__demon"?"魔王":def(id).name;
+  const hpv=id=>id==="__demon"?[G.demonHp,demonKingMax()]:[heroine(id).hp,heroine(id).maxHp];
+  const row=(id,cls)=>{const v=hpv(id);return '<div style="margin-bottom:4px"><b>'+nm(id)+'</b> <span class="muted">'+Math.ceil(v[0])+'/'+v[1]+'</span>'+
+    '<div class="bar '+cls+'" style="height:8px"><i style="width:'+clamp(v[0]/v[1]*100,0,100)+'%"></i></div></div>'};
+  return b.allyIds.concat(b.type==="defense"?["__demon"]:[]).map(id=>{
+    const o=hs[id];if(!o||!(o.dt>0)||!o.duel)return"";
+    return '<div class="card" style="margin-bottom:8px;border-color:var(--gold)"><div style="font-size:12px;color:var(--gold);margin-bottom:4px">⚔ 一騎打ち　'+Math.max(0,b.time-(o.t0||0))+'秒</div>'+
+      '<div class="vs"><div>'+row(id,"hp")+'</div><div>'+row(o.duel,"ehp")+'</div></div></div>';
+  }).join("");
+}
+function renderBattle(){
+  let html="";
+  if(G.battles.length){
+    html+='<div class="row" style="margin-bottom:10px">'+G.battles.map(b=>
+      '<button class="'+(ui.battle===b.id?"on":"")+'" onclick="ui.battle=\''+b.id+'\';render()">'+
+      (b.type==="defense"?"🛡 魔王城防衛":"🏴 "+TOWN_DEFS.find(t=>t.id===b.town).name+"攻略")+'</button>').join("")+'</div>';
+    const b=G.battles.find(x=>x.id===ui.battle)||G.battles[0];
+    syncTroops(b);
+    html+='<div class="panel"><canvas id="battleCanvas" width="1000" height="500" style="width:100%;aspect-ratio:2/1;background:#171126;border:1px solid var(--line);border-radius:10px"></canvas>'+
+      '<p class="muted">左：魔族軍／右：人類軍。攻め側が前進し、守り側は受け止めラインで迎え撃つ。後列も戦線へ詰めて参戦し、相手が撤退したら追撃する。魔王は軍勢の一番後ろにいて、自分から前線へ出ない。逃げる側は追う側より少し遅く、攻撃を受けると足が止まる。兵は横隊で押し合い、重い兵ほど前列に立つ。大きい丸はヒロイン（金の線＝一騎打ち）。点線が戦線。味方ヒロインの近くの兵は攻撃が上がる（指揮）。ゴブリンHP30攻3防1／オークHP100攻8防4／オーガHP220攻14防7／兵士HP30攻3防1／騎士HP85攻7防5／聖騎士HP180攻12防8。</p>'+
+      duelPanel(b)+
+      '<div class="vs"><div>'+
+      '<h3 style="margin:0">魔族軍 '+(b.policy==="capture"?'<span class="tag">捕獲優先</span>':'<span class="tag">通常</span>')+'</h3>'+
+      '<p class="muted">'+unitSummary(b,"ally")+'（計'+b.allyTroops+'体'+(escN(b,"ally")?'／撤退'+escN(b,"ally"):'')+'）</p>'+
+      '<div class="bar troop"><i style="width:'+clamp(b.allyTroops/Math.max(1,b.allyMax)*100,0,100)+'%"></i></div>'+moraleHtml(b,"ally")+
+      b.allyIds.map(id=>heroineCard(heroine(id),false)).join("")+
+      (b.type==="defense"?'<p class="muted">魔王 HP '+Math.ceil(G.demonHp)+'/'+demonKingMax()+' 攻撃'+DEMON.atk+' 防御'+DEMON.def+'（防衛線ユニット。自陣が崩れるまで狙われにくい）</p>':"")+
+      '</div><div><h3 style="margin:0">人類軍</h3>'+
+      '<p class="muted">'+unitSummary(b,"enemy")+'（計'+b.enemyTroops+'体'+(escN(b,"enemy")?'／撤退'+escN(b,"enemy"):'')+'）</p>'+
+      '<div class="bar etroop"><i style="width:'+clamp(b.enemyTroops/Math.max(1,b.enemyMax)*100,0,100)+'%"></i></div>'+moraleHtml(b,"enemy")+
+      b.enemyIds.map(id=>heroineCard(heroine(id),true)).join("")+
+      '</div></div>'+
+      '<div class="row" style="margin-top:10px">'+
+      '<span class="muted">方針は'+(b.type==="invasion"?"作戦開始時":"事前")+'に決定済み（戦闘中は変更できない）</span>'+
+      (b.type==="invasion"?'<button class="danger" onclick="retreatBattle(\''+b.id+'\');render()">撤退</button>':'<span class="muted">魔王城防衛は撤退できない</span>')+
+      '</div><div class="log" style="margin-top:10px">'+b.log.map(l=>'<div>'+l+'</div>').join("")+'</div></div>';
+  }else{
+    html+='<div class="panel"><p class="muted">進行中の戦闘はない。地図から町を選んで侵攻しよう。</p>';
+    if(G.lastBattle)html+='<h3>直近の戦闘記録</h3><div class="log">'+G.lastBattle.finishedLog.map(l=>'<div>'+l+'</div>').join("")+'</div>';
+    html+='</div>';
+  }
+  $("main").innerHTML=html;
+  const cv=$("battleCanvas");
+  if(cv&&G.battles.length)drawBattle(cv,G.battles.find(x=>x.id===ui.battle)||G.battles[0]);
+}
+function drawBattle(cv,b){
+  ensureSim(b);
+  const ctx=cv.getContext("2d"),k=cv.width/BW,hs=b.sim.hs;
+  ctx.clearRect(0,0,cv.width,cv.height);
+  let fa=-1,fe=BW+1;
+  b.allyUnits.forEach(u=>{if(u.hp>0&&!u.escaped&&u.x>fa)fa=u.x});
+  b.enemyUnits.forEach(u=>{if(u.hp>0&&!u.escaped&&u.x<fe)fe=u.x});
+  if(fa>=0&&fe<=BW&&!b.retreating){
+    ctx.strokeStyle="#45365e";ctx.setLineDash([6,6]);ctx.beginPath();ctx.moveTo((fa+fe)/2*k,0);ctx.lineTo((fa+fe)/2*k,cv.height);ctx.stroke();ctx.setLineDash([]);
+  }
+  [b.allyUnits,b.enemyUnits].forEach(list=>list.forEach(u=>{
+    if(u.hp<=0||u.escaped)return;
+    ctx.globalAlpha=.4+.6*clamp(u.hp/u.max,0,1);
+    ctx.fillStyle=u.fl>0?"#fff":UNIT_TYPES[u.t].color;
+    ctx.beginPath();ctx.arc(u.x*k,u.y*k,(u.r||4.2)*k,0,7);ctx.fill();
+  }));
+  ctx.globalAlpha=1;
+  const heroes=[];
+  b.allyIds.forEach(id=>heroes.push([id,"#b388ff"]));b.enemyIds.forEach(id=>heroes.push([id,"#f2c96b"]));
+  heroes.forEach(([id,color])=>{
+    const h=heroine(id),o=hs[id];if(!o||h.hp<=0)return;
+    const p=o.duel&&o.dt>0?hs[o.duel]:null;
+    if(p){ctx.strokeStyle="#f2c96b";ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(o.x*k,o.y*k);ctx.lineTo(p.x*k,p.y*k);ctx.stroke()}
+  });
+  heroes.forEach(([id,color])=>{
+    const h=heroine(id),o=hs[id];if(!o||h.hp<=0)return;
+    const x=o.x*k,y=o.y*k,r=7.6*k;
+    ctx.fillStyle=o.fl>0?"#fff":color;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();
+    ctx.strokeStyle="#f0e9f7";ctx.lineWidth=1.5;ctx.stroke();
+    ctx.fillStyle="#14101d";ctx.font="bold 11px sans-serif";ctx.textAlign="center";ctx.fillText(def(id).name[0],x,y+4);
+    const q=clamp(h.hp/h.maxHp,0,1);
+    ctx.fillStyle="#120d1c";ctx.fillRect(x-14,y-r-8,28,5);
+    ctx.fillStyle=q<.25?"#ef6a7a":"#7fd6a4";ctx.fillRect(x-14,y-r-8,28*q,5);
+    if(h._fleeing){ctx.fillStyle="#fff";ctx.fillText("退",x,y-r-11)}
+  });
+  if(b.type==="defense"&&G.demonHp>0&&hs.__demon){
+    const o=hs.__demon,x=o.x*k,y=o.y*k;
+    ctx.fillStyle=o.fl>0?"#fff":"#ef6a7a";ctx.beginPath();ctx.arc(x,y,9*k,0,7);ctx.fill();
+    ctx.strokeStyle="#f0e9f7";ctx.lineWidth=1.5;ctx.stroke();
+    ctx.fillStyle="#14101d";ctx.font="bold 12px sans-serif";ctx.textAlign="center";ctx.fillText("魔",x,y+4);
+  }
+}
+
+/* ===== 起動 ===== */
+load();
+render();
+let frameCount=0,uiHolding=false;
+document.addEventListener("pointerdown",()=>{uiHolding=true});
+document.addEventListener("pointerup",()=>{setTimeout(()=>{uiHolding=false},350)});
+function uiBusy(){
+  const ae=document.activeElement;
+  return uiHolding||(ae&&(ae.tagName==="SELECT"||ae.tagName==="INPUT"));
+}
+setInterval(()=>{
+  frameCount++;
+  if(frameCount%4===0){
+    for(let i=0;i<ui.speed;i++)tick();
+    if(!uiBusy())render();
+  }
+},250);
+/* 戦闘の物理は1/30秒刻みで連続して進める（画面と同じ速度倍率）。描画もここで行う */
+let lastSim=performance.now(),simAcc=0;
+setInterval(()=>{
+  const now=performance.now(),dt=Math.min(1,(now-lastSim)/1000);lastSim=now;
+  if(G.over||ui.paused)return;
+  simAcc+=dt*ui.speed;let n=0;
+  while(simAcc>=SDT&&n<40){G.battles.forEach(b=>{if(!b.done)stepBattle(b)});simAcc-=SDT;n++}
+  if(simAcc>SDT*40)simAcc=0;
+  const cv=document.getElementById("battleCanvas");
+  const b=G.battles.find(x=>x.id===ui.battle)||G.battles[0];
+  if(cv&&b)drawBattle(cv,b);
+},33);
+</script>
+</body>
+</html>
