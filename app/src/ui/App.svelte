@@ -292,7 +292,7 @@
         </div>
       {/each}
     </div>
-  {:else}
+  {:else if tab === 'prison'}
     {#if prisoners(game).length === 0}
       <p class="muted">捕虜はいません。</p>
     {/if}
@@ -316,7 +316,7 @@
     </div>
   {/if}
 
-  {#if tab === 'battle'}
+  {:else if tab === 'battle'}
     {#if game.battles.length}
       <div class="row" style="margin-bottom:10px">
         {#each game.battles as b}
