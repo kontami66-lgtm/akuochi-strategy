@@ -55,7 +55,6 @@ export interface BattleSim {
   bodies: Body[];
   step: number;
   defLineX: number;
-  holdLogged: Set<string>;
 }
 
 const blog = (b: Battle, msg: string) => {
@@ -222,7 +221,6 @@ export function createSim(g: GameState, meta: MetaState, b: Battle): BattleSim {
     bodies: [],
     step: 0,
     defLineX: b.type === 'invasion' ? BW / 2 + 90 : BW / 2 - 90,
-    holdLogged: new Set(),
   };
   layoutArmy(g, meta, b, sim, 0);
   layoutArmy(g, meta, b, sim, 1);
@@ -398,8 +396,8 @@ function hit(
   v.fl = 0.1;
   // 攻撃を受けると足が止まる。撤退中は特に強く止まる。
   if (v.kind === 'heroine') {
-    if (v.fleeing) { v.slow = 0.61; v.slowAmt = 0.34; } else { v.slow = 0.5; v.slowAmt = 0.35; }
-  } else if (v.fleeing) { v.slow = 0.3; v.slowAmt = 0.35; }
+    if (v.fleeing) { v.slow = 0.9; v.slowAmt = 0.22; } else { v.slow = 0.5; v.slowAmt = 0.35; }
+  } else if (v.fleeing) { v.slow = 0.45; v.slowAmt = 0.28; }
   else { v.slow = 0.15; v.slowAmt = 0.5; }
 
   if (v.kind === 'demon') {
@@ -469,7 +467,6 @@ export function stepBattle(
     A.filter((o) => o.kind === 'heroine' && o.side === 0),
     A.filter((o) => o.kind === 'heroine' && o.side === 1),
   ];
-  const enemyMobLeft = A.filter((o) => o.side === 1 && o.kind === 'mob').length;
 
   const foes: Body[][] = [A.filter((o) => o.side === 1), A.filter((o) => o.side === 0)];
   const capture = b.policy === 'capture';
@@ -484,14 +481,7 @@ export function stepBattle(
     if (u.kind === 'heroine') {
       const h = g.heroines[u.heroineId!];
       if (u.side === 1) {
-        // 殿：兵が逃げ切るか深手になるまで最前線で踏ん張る
-        const covering = rt[1] && enemyMobLeft > Math.max(2, b.enemyMax * 0.35)
-          && h.hp >= h.maxHp * Math.min(0.38, u.startHpRatio * 0.8);
-        if (covering && !sim.holdLogged.has(u.heroineId!)) {
-          sim.holdLogged.add(u.heroineId!);
-          blog(b, `${heroineDef(u.heroineId!).name}は兵士を逃がすため最前線で踏ん張っている`);
-        }
-        flee = u.fleeing || (rt[1] && !covering)
+        flee = u.fleeing || rt[1]
           || (h.hp < h.maxHp * 0.2 && h.hp < h.maxHp * u.startHpRatio * 0.7);
       } else {
         flee = u.fleeing || rt[0]
