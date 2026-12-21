@@ -43,6 +43,7 @@ export const BALANCE = {
     hpBase: 30, hpPerMight: 1.5, hpPerLevel: 1.5,
     statGrowthPerLevel: 0.05, levelPerTown: 1.2,
     mobDamageScale: 0.42, // 雑兵→ヒロインのダメージ倍率
+    mobTargetPreference: 0.8, // 味方雑兵が敵ヒロインを狙う優先度（小さいほど優先）
   },
   raid: { firstAt: 200 },
   soulWeakenPer: 0.05,

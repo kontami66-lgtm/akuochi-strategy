@@ -521,6 +521,7 @@ export function stepBattle(
       let q = ex * ex + ey * ey;
       if (q < 120 * 120) {
         if (u.kind === 'heroine' && v.kind === 'heroine') q *= 0.35;
+        if (u.kind === 'mob' && u.side === 0 && v.kind === 'heroine') q *= BALANCE.heroine.mobTargetPreference;
         if (capture && u.side === 0 && v.kind === 'heroine' && v.side === 1) q *= 0.55;
       }
         if (q < bd) { bd = q; best = v; }
