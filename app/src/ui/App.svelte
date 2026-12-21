@@ -12,6 +12,8 @@
   } from '../battle/battle';
   import { UNIT_TYPES, townDef } from '../data/defs';
   import type { Policy } from '../domain/types';
+  import { opsRatio, opsers, riskLabel } from '../engine/ops';
+  import { ALLOC_LABELS, applyReincarnation, totalAllocPoints, type AllocKey } from '../domain/reincarnation';
   import { clearSave, loadGame, saveGame } from '../save/save';
 
   let meta = $state<MetaState>(newMeta());
@@ -130,19 +132,43 @@
     }
     ctx.globalAlpha = 1;
   }
+  let showReinc = $state(false);
+  let alloc = $state({ hp: 0, cap: 0, troops: 0, magic: 0 });
+  let allocInitFor = $state(-1);
+  $effect(() => {
+    if ((game.over || showReinc) && allocInitFor !== meta.loop) {
+      alloc = { ...meta.alloc };
+      allocInitFor = meta.loop;
+    }
+  });
+  function reincarnate() {
+    const next = applyReincarnation(game, meta, alloc);
+    if (!next) return;
+    game = next;
+    showReinc = false;
+    allocInitFor = -1;
+    sims.clear();
+    tab = 'map';
+    save();
+  }
   const roleList = Object.keys(ROLES) as Role[];
   const raceList = Object.keys(RACES) as RaceId[];
 </script>
 
 <header>
-  <h1>魔王復活 <span>作り直し版 v0.2 — 戦闘フェーズ</span></h1>
+  <h1>魔王復活 <span>作り直し版 v0.3 — 工作・転生フェーズ</span></h1>
   <div class="res">
     <b>🔮 魔力 {Math.floor(game.magic)}</b>
     <b>🧱 資材 {Math.floor(game.material)}</b>
     <b>👹 兵力 {poolTotal(game.troopPool)}/{troopCap(game, meta)}</b>
     <b>🏰 領地 {ownedCount(game)}/{TOWN_DEFS.length}</b>
     <b>😈 魔王HP {Math.ceil(game.demonHp)}/{demonKingMax(meta)}</b>
-    <b>⏳ 襲撃まで {game.raidTimer}秒</b>
+    {#if allies(game).some((h) => h.role === 'ops')}
+      <b>⏳ 襲撃まで {game.raidTimer}秒</b>
+    {:else}
+      <b>⏳ 襲撃時期不明（工作で判明）</b>
+    {/if}
+    <b>🔁 {meta.loop}周目</b>
   </div>
   <div class="row">
     <button class:on={paused} onclick={() => (paused = !paused)}>{paused ? '▶ 再開' : '⏸ 停止'}</button>
@@ -182,6 +208,14 @@
             ・{heroineDef(h.id).name}（{heroineDef(h.id).job}）
           {/each}
         </p>
+        <p class="muted">
+          潜入工作 {Math.round(game.towns[selectedTown].work * 100)}%（捕縛率アップ・守備回復を妨害）
+          {#if opsers(game, selectedTown).length}
+            ・潜入中：{opsers(game, selectedTown).map((h) => heroineDef(h.id).name).join('、')}
+            ・危険度 {riskLabel(opsRatio(game, selectedTown, opsers(game, selectedTown)))}
+          {/if}
+        </p>
+        <div class="bar"><i style="width:{game.towns[selectedTown].work * 100}%"></i></div>
         <label class="muted">進行戦力 {scale}%（{Math.floor(poolTotal(game.troopPool) * scale / 100)}体）</label>
         <input type="range" min="10" max="100" step="10" bind:value={scale} onchange={() => (picked = null)} style="width:100%">
         <div class="row">
@@ -242,6 +276,11 @@
             {/each}
             <span>HP {Math.ceil(h.hp)}/{h.maxHp}</span>
           </div>
+          {#if h.deployment?.type === 'ops'}
+            <p class="muted">🕵 {townDef(h.deployment.townId).name}に潜入中（兵{h.deployment.troops}）</p>
+          {:else if h.deployment?.type === 'battle'}
+            <p class="muted">⚔ 出撃中</p>
+          {/if}
           <div class="row">
             <select value={h.role} onchange={(e) => { setRole(game, h.id, (e.target as HTMLSelectElement).value as Role); save(); }}>
               {#each roleList as r}<option value={r}>{ROLES[r]}</option>{/each}
@@ -340,6 +379,44 @@
   </div>
 </main>
 
+{#if game.clear && !game.over}
+  <div class="panel" style="max-width:980px;margin:0 auto 12px">
+    <h3>👑 大陸制覇！</h3>
+    <p class="muted">このまま眺めるか、転生して次の周回でより速く制圧できるか試してみよう。</p>
+    <button class="primary" onclick={() => (showReinc = true)}>転生する</button>
+  </div>
+{/if}
+
+{#if game.over || showReinc}
+  {@const total = totalAllocPoints(game, meta)}
+  {@const used = Object.values(alloc).reduce((a, b) => a + b, 0)}
+  <div class="overlay">
+    <div class="box">
+      <h2>{game.over ? '魔王は討たれた…' : '大陸制覇！'}</h2>
+      <p class="muted">
+        {meta.loop}周目終了。制圧した町 {ownedCount(game)}/{TOWN_DEFS.length}（最高 {Math.max(meta.best, ownedCount(game))}/{TOWN_DEFS.length}）<br>
+        転生ポイント <b>{total - used}</b> / {total} を振り分けて、次の周回へ。
+        全ポイントをロスなしで振り直せます。魂の汚染は引き継がれ、堕とした子ほど次は堕ちやすくなります。
+      </p>
+      {#each Object.keys(ALLOC_LABELS) as k}
+        <div class="alloc">
+          <span>{ALLOC_LABELS[k as AllocKey]}</span>
+          <span>
+            <button onclick={() => (alloc[k as AllocKey] = Math.max(0, alloc[k as AllocKey] - 1))}>−</button>
+            <b>{alloc[k as AllocKey]}</b>
+            <button onclick={() => { if (used < total) alloc[k as AllocKey]++; }}>＋</button>
+          </span>
+        </div>
+      {/each}
+      <div class="row" style="margin-top:10px">
+        <button onclick={() => (alloc = { hp: 0, cap: 0, troops: 0, magic: 0 })}>リセット</button>
+        <button class="primary" disabled={used !== total} onclick={reincarnate}>転生して再開</button>
+        {#if !game.over}<button onclick={() => (showReinc = false)}>やめる</button>{/if}
+      </div>
+    </div>
+  </div>
+{/if}
+
 <style>
   :global(body) { margin: 0; background: #14101d; color: #f0e9f7; font-family: "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif; }
   header { position: sticky; top: 0; background: rgba(20,16,29,.95); border-bottom: 1px solid #45365e; padding: 8px 12px; z-index: 5; }
@@ -372,6 +449,11 @@
   select { background: #211a30; color: #f0e9f7; border: 1px solid #45365e; border-radius: 6px; padding: 4px; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .log { background: #120d1c; border: 1px solid #45365e; border-radius: 8px; padding: 8px; height: 150px; overflow-y: auto; font-size: 13px; line-height: 1.6; }
+  .bar { height: 10px; background: #120d1c; border-radius: 999px; overflow: hidden; border: 1px solid #45365e; margin: 4px 0 8px; }
+  .bar > i { display: block; height: 100%; background: #b388ff; }
+  .overlay { position: fixed; inset: 0; background: rgba(8,5,14,.88); display: flex; align-items: center; justify-content: center; z-index: 20; padding: 16px; }
+  .overlay .box { background: #211a30; border: 1px solid #b388ff; border-radius: 14px; padding: 20px; max-width: 520px; width: 100%; }
+  .alloc { display: flex; justify-content: space-between; align-items: center; margin: 8px 0; }
   .tag { display: inline-block; border: 1px solid #45365e; border-radius: 999px; padding: 1px 8px; font-size: 11px; color: #b8a9cc; }
   @media (max-width: 640px) { .map { height: 380px; } .town { width: 62px; font-size: 11px; } }
 </style>

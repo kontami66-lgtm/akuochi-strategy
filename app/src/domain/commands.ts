@@ -6,7 +6,11 @@ import type { Ally, FacilityId, GameState, RaceId, Role } from './types';
 
 export function setRole(g: GameState, id: string, role: Role): void {
   const h = g.heroines[id];
-  if (h?.kind !== 'ally' || h.deployment) return;
+  if (h?.kind !== 'ally' || h.deployment?.type === 'battle') return;
+  if (h.deployment?.type === 'ops') {
+    g.troopPool.goblin = (g.troopPool.goblin ?? 0) + h.deployment.troops;
+    h.deployment = null;
+  }
   h.role = role;
   h.returnRole = null;
   h.locked = role !== 'rest';
