@@ -21,8 +21,16 @@ export const BALANCE = {
     soulSpeedPer: 0.25,
   },
   corruption: { statGain: 4, maxHpGain: 10 },
+  // 撤退判断：士気スコア M = 残存率 × min(1.5, 敵戦力/味方戦力) が
+  // 決意ラインを下回ると、その不足分に比例して崩壊が進む（なめらかな蓄積）。
+  // 攻め側（魔王城防衛の討伐軍）はラインが高く早めに退き、
+  // 守り側（侵攻される町）はラインが低く粘る。
+  retreat: {
+    attackerResolve: 0.48, defenderResolve: 0.32,
+    accumulate: 3, decay: 0.5, breakAt: 2, lossGate: 0.2,
+  },
   capture: {
-    base: 0.28, policyBonus: 0.18, majorityCoef: 0.08, workCoef: 0.12,
+    base: 0.28, policyBonus: 0.18, majorityMax: 0.18, workCoef: 0.12,
     soulCoef: 0.05, allocCoef: 0.03, enemySkillCoef: 0.006, min: 0.05, max: 0.95,
     techniqueMain: 0.009, techniqueSub: 0.0035, techniqueMax: 0.3,
   },

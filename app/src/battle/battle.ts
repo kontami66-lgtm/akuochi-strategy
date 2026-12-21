@@ -353,10 +353,11 @@ function damageEnemy(g: GameState, meta: MetaState, b: Battle, id: string, dmg: 
   b.enemyIds = b.enemyIds.filter((x) => x !== id);
   // HP0では捕縛か死亡のみ。逃走はない。
   const c = BALANCE.capture;
-  const majority = clamp((aliveUnits(b, 0).length + 1) / (aliveUnits(b, 1).length + 1), 0.4, 3);
+  // 戦力比が大きいほど捕まえやすく、劣勢では捕まえにくい（tanhで頭打ち）
+  const majority = Math.tanh(Math.log(Math.max(1, strengthOf(g, b, 0)) / Math.max(1, strengthOf(g, b, 1))));
   const work = b.townId ? g.towns[b.townId].work : 0;
   const rate = clamp(
-    c.base + (b.policy === 'capture' ? c.policyBonus : 0) + (majority - 1) * c.majorityCoef
+    c.base + (b.policy === 'capture' ? c.policyBonus : 0) + majority * c.majorityMax
     + work * c.workCoef + (meta.soul[id] ?? 0) * c.soulCoef + meta.alloc.cap * c.allocCoef
     + captureTechniqueBonus(g, b) - h.stats.skill * c.enemySkillCoef,
     c.min, c.max,
@@ -622,10 +623,16 @@ export function battleSecond(g: GameState, meta: MetaState, b: Battle, rng: Rng)
   const aS = strengthOf(g, b, 0);
   const eS = strengthOf(g, b, 1);
   const rem = eS / Math.max(1, b.str0[1]);
-  b.breakE = (1 - rem >= 0.2 && rem * Math.min(1.5, eS / Math.max(1, aS)) < 0.35) ? b.breakE + 1 : 0;
+  const morale = rem * Math.min(1.5, eS / Math.max(1, aS));
+  const resolve = b.type === 'defense' ? BALANCE.retreat.attackerResolve : BALANCE.retreat.defenderResolve;
+  const deficit = Math.max(0, (resolve - morale) / resolve);
+  const lossGate = Math.min(1, (1 - rem) / BALANCE.retreat.lossGate);
+  b.breakE = deficit > 0
+    ? b.breakE + deficit * BALANCE.retreat.accumulate * lossGate
+    : Math.max(0, b.breakE - BALANCE.retreat.decay);
   const eTroops = aliveUnits(b, 1).length;
   const aTroops = aliveUnits(b, 0).length;
-  if (!b.retreating && (eTroops + b.enemyIds.length <= 0 || b.breakE >= 2)) {
+  if (!b.retreating && (eTroops + b.enemyIds.length <= 0 || b.breakE >= BALANCE.retreat.breakAt)) {
     b.retreating = 'enemy';
     blog(b, b.type === 'defense' ? '討伐軍が不利を悟り、退却し始めた' : '敵軍が不利を悟り、撤退し始めた。追撃の好機だ');
   }
