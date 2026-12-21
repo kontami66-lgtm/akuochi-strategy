@@ -22,7 +22,6 @@ export const SDT = 1 / 30;
 const BCELL = 18;
 const BCOLS = Math.ceil(BW / BCELL) + 1;
 const BROWS = Math.ceil(BH / BCELL) + 1;
-const SEEK = 40;
 const V0 = 34;
 const FLEE = 0.97;
 const CHASE = 1.0;
@@ -47,6 +46,7 @@ export interface Body {
   cd: number; cdm: number; fl: number;
   slow: number; slowAmt: number;
   fleeing: boolean;
+  target: Body | null;
   duel: string | null; dt: number; duelStart: number;
   startHpRatio: number;
 }
@@ -268,7 +268,7 @@ function layoutArmy(g: GameState, meta: MetaState, b: Battle, sim: BattleSim, si
       x, y, homeX: x, homeY: y, r: 4.2, m: 1,
       atk: 0, def: 0, cmd: 0, speed: 1.45,
       cd: Math.random(), cdm: 1, fl: 0, slow: 0, slowAmt: 0.5,
-      fleeing: false, duel: null, dt: 0, duelStart: 0, startHpRatio: 1,
+      fleeing: false, target: null, duel: null, dt: 0, duelStart: 0, startHpRatio: 1,
     };
     if (hSlot.has(i)) {
       const id = hSlot.get(i)!;
@@ -462,30 +462,13 @@ export function stepBattle(
   if (b.done || g.over) return;
   const A = sim.bodies.filter((o) => bodyHp(g, o) > 0 && !(o.unit?.escaped));
   const rt = [b.retreating === 'ally', b.retreating === 'enemy'];
-  const defender: Side = b.type === 'invasion' ? 1 : 0;
   const aura = [
     A.filter((o) => o.kind === 'heroine' && o.side === 0),
     A.filter((o) => o.kind === 'heroine' && o.side === 1),
   ];
   const enemyMobLeft = A.filter((o) => o.side === 1 && o.kind === 'mob').length;
 
-  const front = [-Infinity, Infinity];
-  const yMin = [Infinity, Infinity];
-  const yMax = [-Infinity, -Infinity];
-  for (let side = 0; side < 2; side++) {
-    const xs: number[] = [];
-    const ys: number[] = [];
-    for (const u of A) if (u.side === side) { xs.push(u.x); ys.push(u.y); }
-    if (!xs.length) continue;
-    xs.sort((a, c) => a - c);
-    ys.sort((a, c) => a - c);
-    const q = (f: number) => Math.floor(f * (xs.length - 1));
-    front[side] = side === 0 ? xs[q(0.95)] : xs[q(0.05)];
-    yMin[side] = ys[q(0.05)];
-    yMax[side] = ys[q(0.95)];
-  }
-
-  grid(A);
+  const foes: Body[][] = [A.filter((o) => o.side === 1), A.filter((o) => o.side === 0)];
   const capture = b.policy === 'capture';
   for (const u of A) {
     u.cd -= SDT;
@@ -523,26 +506,27 @@ export function stepBattle(
       continue;
     }
 
+    // 一番近い敵へまっすぐ向かう。待機位置や受け止めラインは持たない。
     let best: Body | null = null;
-    let bd = 1e9;
-    const rr = Math.ceil(SEEK / BCELL);
-    const cx = cell(u.x, BCOLS);
-    const cy = cell(u.y, BROWS);
-    for (let gy = Math.max(0, cy - rr); gy <= Math.min(BROWS - 1, cy + rr); gy++) {
-      for (let gx = Math.max(0, cx - rr); gx <= Math.min(BCOLS - 1, cx + rr); gx++) {
-        for (let j = head[gx + gy * BCOLS]; j >= 0; j = nxt[j]) {
-          const v = A[j];
-          if (v.side === u.side || bodyHp(g, v) <= 0) continue;
-          const ex = v.x - u.x;
-          const ey = v.y - u.y;
-          let q = ex * ex + ey * ey;
-          if (q > SEEK * SEEK) continue;
-          if (u.kind === 'heroine' && v.kind === 'heroine') q *= 0.35;
-          if (capture && u.side === 0 && v.kind === 'heroine' && v.side === 1) q *= 0.55;
-          if (q < bd) { bd = q; best = v; }
-        }
+    let bd = 1e18;
+    for (const v of foes[u.side]) {
+      if (bodyHp(g, v) <= 0 || v.unit?.escaped) continue;
+      const ex = v.x - u.x;
+      const ey = v.y - u.y;
+      let q = ex * ex + ey * ey;
+      if (q < 120 * 120) {
+        if (u.kind === 'heroine' && v.kind === 'heroine') q *= 0.35;
+        if (capture && u.side === 0 && v.kind === 'heroine' && v.side === 1) q *= 0.55;
       }
+      if (q < bd) { bd = q; best = v; }
     }
+    // 狙いをころころ変えない：今の相手が十分近ければ続ける
+    if (u.target && u.target !== best && bodyHp(g, u.target) > 0 && !u.target.unit?.escaped) {
+      const ex = u.target.x - u.x;
+      const ey = u.target.y - u.y;
+      if (ex * ex + ey * ey < bd * 1.7) best = u.target;
+    }
+    u.target = best;
 
     const sp0 = u.kind !== 'mob' ? V0 : V0 * clamp(u.speed / 1.45, 0.75, 1.15);
     let mx = dirx;
@@ -569,36 +553,11 @@ export function stepBattle(
       } else if (rt[best.side]) {
         sp = sp0 * CHASE;
       }
-    } else if (u.side === defender && !rt[1 - u.side]) {
-      // 守り側は受け止めラインを越えず、後列も敵前線のすぐ後ろへ詰める
-      const foe = 1 - u.side;
-      const desiredX = u.side === 0
-        ? Math.min(sim.defLineX, front[foe] - 25)
-        : Math.max(sim.defLineX, front[foe] + 25);
-      let desiredY = u.homeY;
-      if (isFinite(yMin[foe])) {
-        const center = (yMin[foe] + yMax[foe]) / 2;
-        desiredY = center + (clamp(u.homeY, yMin[foe], yMax[foe]) - center) * 0.8;
-      }
-      const ex = desiredX - u.x;
-      const ey = desiredY - u.y;
-      const dd = Math.hypot(ex, ey);
-      if (dd > 4) { mx = ex / dd; my = ey / dd; sp = sp0 * 0.85; } else sp = 0;
     } else {
-      const foe = 1 - u.side;
-      const desiredX = foe === 1 ? front[1] - 8 : front[0] + 8;
-      const desiredY = isFinite(yMin[foe]) ? clamp(u.homeY, yMin[foe], yMax[foe]) : u.y;
-      const ex = desiredX - u.x;
-      const ey = desiredY - u.y;
-      const dd = Math.hypot(ex, ey);
-      if (isFinite(desiredX) && dd > 4) { mx = ex / dd; my = ey / dd; sp = sp0; } else sp = 0;
+      sp = 0;
     }
     u.x += mx * sp * slowF * SDT;
     u.y += my * sp * slowF * SDT;
-    if (u.side === defender && !rt[u.side] && !rt[1 - u.side] && u.kind !== 'demon') {
-      if (u.side === 0) u.x = Math.min(u.x, sim.defLineX + 20);
-      else u.x = Math.max(u.x, sim.defLineX - 20);
-    }
   }
 
   // 質量つき押し合い。ヒロインは押し流されにくい（特に上下）。

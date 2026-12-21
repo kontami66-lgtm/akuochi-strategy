@@ -330,7 +330,7 @@
         <div class="panel">
           <canvas bind:this={canvas} width={BW} height={BH}
             style="width:100%;aspect-ratio:2/1;background:#171126;border:1px solid #45365e;border-radius:10px"></canvas>
-          <p class="muted">左：魔族軍／右：人類軍。攻め側が前進し、守り側は受け止める。大きい丸はヒロイン（金の線＝一騎打ち）。逃げる側は追う側より少し遅く、攻撃を受けると足が止まる。</p>
+          <p class="muted">左：魔族軍／右：人類軍。各ユニットは一番近い敵へ向かって戦う。大きい丸はヒロイン（金の線＝一騎打ち）。逃げる側は追う側より少し遅く、攻撃を受けると足が止まる。</p>
           <div class="vs">
             <div>
               <h3>魔族軍 <span class="tag">{b.policy === 'capture' ? '捕獲優先' : '通常'}</span></h3>
