@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { FACILITIES, FACILITY_PRIORITY, RACES, ROLES, STAT_NAMES, TOWN_DEFS, heroineDef } from '../data/defs';
-  import { autoAssign, movePrisonQueue, setPrisonRace, setRole, toggleBoost, toggleLock, upgradeFacility } from '../domain/commands';
+  import { autoAssign, corruptionStage, reorderPrisonQueue, setPrisonRace, setRole, toggleBoost, toggleLock, upgradeFacility } from '../domain/commands';
   import { allies, demonKingMax, facilityCost, facilityStaff, newGame, newMeta, ownedCount, poolTotal, prisoners, troopCap } from '../domain/state';
   import type { FacilityId, GameState, MetaState, RaceId, Role } from '../domain/types';
   import { createRng } from '../engine/rng';
@@ -29,6 +29,27 @@
   let speed = $state(1);
   let paused = $state(false);
   const rng = createRng();
+  let dragId = $state<string | null>(null);
+  let dropId = $state<string | null>(null);
+
+  function dragStart(e: PointerEvent, id: string) {
+    dragId = id;
+    dropId = id;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  }
+  function dragMove(e: PointerEvent) {
+    if (!dragId) return;
+    const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-prison-id]');
+    if (el) dropId = el.getAttribute('data-prison-id');
+  }
+  function dragEnd() {
+    if (dragId && dropId && dragId !== dropId) {
+      reorderPrisonQueue(game, dragId, dropId);
+      save();
+    }
+    dragId = null;
+    dropId = null;
+  }
 
   onMount(() => {
     loadGame().then((saved) => {
@@ -296,21 +317,32 @@
     {#if prisoners(game).length === 0}
       <p class="muted">捕虜はいません。</p>
     {/if}
+    <p class="muted">悪堕ちは自動で進みます。左のつまみをドラッグして順番を入れ替えられます（前ほど優先）。</p>
     <div class="grid">
-      {#each prisoners(game) as h, i}
-        <div class="card">
-          <h3>{i + 1}. {heroineDef(h.id).name} <span class="muted">{heroineDef(h.id).job}</span></h3>
-          <div class="row">
-            <select value={h.race} onchange={(e) => { setPrisonRace(game, h.id, (e.target as HTMLSelectElement).value as RaceId); save(); }}>
-              {#each raceList as r}<option value={r}>{RACES[r].name}（{STAT_NAMES[RACES[r].stat]}）</option>{/each}
-            </select>
+      {#each prisoners(game) as h, i (h.id)}
+        <div class="card" data-prison-id={h.id}
+          class:dragging={dragId === h.id} class:drop-target={dragId && dropId === h.id && dragId !== h.id}>
+          <h3>
+            <button class="drag-handle" title="ドラッグで順番変更" aria-label="ドラッグで順番変更"
+              onpointerdown={(e) => dragStart(e, h.id)} onpointermove={dragMove}
+              onpointerup={dragEnd} onpointercancel={dragEnd}>⠿</button>
+            {i + 1}. {heroineDef(h.id).name} <span class="muted">{heroineDef(h.id).job} Lv{h.level}</span>
+          </h3>
+          <p class="muted">武力{h.stats.might} 魔力{h.stats.magic} 指揮{h.stats.command} 技巧{h.stats.skill}</p>
+          <p>{corruptionStage(h.progress)}</p>
+          <div class="row race-row">
+            {#each raceList as r}
+              <button class:on={h.race === r} onclick={() => { setPrisonRace(game, h.id, r); save(); }}>
+                {RACES[r].name}<br><span class="muted">{STAT_NAMES[RACES[r].stat]}↑</span>
+              </button>
+            {/each}
+          </div>
+          <div class="row" style="margin-top:8px">
             <button class:on={h.boost} onclick={() => { toggleBoost(game, h.id); save(); }}>
               魔力ブースト {h.boost ? 'ON' : 'OFF'}
             </button>
-            <button onclick={() => { movePrisonQueue(game, h.id, -1); save(); }}>↑</button>
-            <button onclick={() => { movePrisonQueue(game, h.id, 1); save(); }}>↓</button>
+            <span class="muted">{RACES[h.race].desc}</span>
           </div>
-          <p class="muted">{RACES[h.race].desc}。悪堕ちは自動で進みます。</p>
         </div>
       {/each}
     </div>
@@ -442,6 +474,12 @@
   .castle .ic { font-size: 30px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
   .card { background: #2a213d; border: 1px solid #45365e; border-radius: 10px; padding: 10px; }
+  .card.dragging { opacity: 0.45; }
+  .card.drop-target { border-color: #b388ff; box-shadow: 0 0 0 2px #b388ff inset; }
+  .drag-handle { cursor: grab; touch-action: none; padding: 2px 8px; margin-right: 4px; }
+  .drag-handle:active { cursor: grabbing; }
+  .race-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .race-row button { padding: 8px 2px; line-height: 1.3; }
   .card h3 { margin: 0 0 4px; font-size: 15px; }
   .stats { font-size: 12px; color: #b8a9cc; display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0; }
   select { background: #211a30; color: #f0e9f7; border: 1px solid #45365e; border-radius: 6px; padding: 4px; }

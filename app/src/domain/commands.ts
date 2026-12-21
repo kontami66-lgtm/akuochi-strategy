@@ -46,6 +46,25 @@ export function movePrisonQueue(g: GameState, id: string, dir: -1 | 1): void {
   [g.prisonQueue[i], g.prisonQueue[j]] = [g.prisonQueue[j], g.prisonQueue[i]];
 }
 
+// ドラッグ＆ドロップ：id の囚人を targetId の位置へ移す
+export function reorderPrisonQueue(g: GameState, id: string, targetId: string): void {
+  const from = g.prisonQueue.indexOf(id);
+  const to = g.prisonQueue.indexOf(targetId);
+  if (from < 0 || to < 0 || from === to) return;
+  g.prisonQueue.splice(from, 1);
+  g.prisonQueue.splice(to, 0, id);
+}
+
+// 進行度は数字で見せず、様子で示す
+export function corruptionStage(progress: number): string {
+  if (progress < 15) return 'まだ強く抵抗している。「……絶対に、屈しない」';
+  if (progress < 35) return '闇の力に揺らぎ始めている。「やめて……私の心に、入ってこないで」';
+  if (progress < 55) return '心が染まりつつある。「ああ……この力、悪くないかも」';
+  if (progress < 75) return 'もう半分は魔族の心。「魔王様……私、どうなってしまうの」';
+  if (progress < 90) return '堕ちる寸前。「早く……私を、あなたのものにして」';
+  return 'まもなく生まれ変わる。「魔王様に、すべてを捧げます」';
+}
+
 // ---- 自動配置 ----
 
 function roleScore(h: Ally, role: Role): number {
