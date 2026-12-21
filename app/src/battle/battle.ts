@@ -404,7 +404,7 @@ function hit(
   v.fl = 0.1;
   // 攻撃を受けると足が止まる。撤退中は特に強く止まる。
   if (v.kind === 'heroine') {
-    if (v.fleeing) { v.slow = 0.9; v.slowAmt = 0.22; } else { v.slow = 0.5; v.slowAmt = 0.35; }
+    if (v.fleeing) { v.slow = Math.max(v.slow, 0.4); v.slowAmt = 0.4; } else { v.slow = 0.5; v.slowAmt = 0.35; }
   } else if (v.fleeing) { v.slow = 0.45; v.slowAmt = 0.28; }
   else { v.slow = 0.15; v.slowAmt = 0.5; }
 
@@ -490,7 +490,7 @@ export function stepBattle(
       const h = g.heroines[u.heroineId!];
       if (u.side === 1) {
         flee = u.fleeing || rt[1]
-          || (h.hp < h.maxHp * 0.2 && h.hp < h.maxHp * u.startHpRatio * 0.7);
+          || (h.hp < h.maxHp * BALANCE.heroine.enemyFleeHpRatio && h.hp < h.maxHp * u.startHpRatio * BALANCE.heroine.enemyFleeStartRatio);
       } else {
         flee = u.fleeing || rt[0]
           || (h.hp < h.maxHp * 0.45 && h.hp < h.maxHp * u.startHpRatio * 0.8);
@@ -501,7 +501,7 @@ export function stepBattle(
     }
     if (flee) {
       u.fleeing = true;
-      const fsp = (u.kind === 'heroine' ? V0 * 1.06
+      const fsp = (u.kind === 'heroine' ? V0 * BALANCE.heroine.heroineFleeSpeed
         : V0 * clamp(u.speed / 1.45, 0.75, 1.15) * FLEE) * slowF;
       u.x -= dirx * fsp * SDT;
       continue;
