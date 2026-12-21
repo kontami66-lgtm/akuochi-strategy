@@ -317,6 +317,12 @@ function strengthOf(g: GameState, b: Battle, side: Side): number {
 
 // ---- ダメージ解決 ----
 
+// 味方＋捕虜が少ない序盤の捕縛率下限（0人で100%）
+function rosterFloor(g: GameState): number {
+  const roster = allies(g).length + prisoners(g).length;
+  return Math.max(0, 1 - roster * BALANCE.capture.rosterFloorStep);
+}
+
 function captureTechniqueBonus(g: GameState, b: Battle): number {
   const c = BALANCE.capture;
   const tech = b.allyIds.map((id) => g.heroines[id].stats.skill).sort((a, x) => x - a);
@@ -358,12 +364,12 @@ function damageEnemy(g: GameState, meta: MetaState, b: Battle, id: string, dmg: 
   // 戦力比が大きいほど捕まえやすく、劣勢では捕まえにくい（tanhで頭打ち）
   const majority = Math.tanh(Math.log(Math.max(1, strengthOf(g, b, 0)) / Math.max(1, strengthOf(g, b, 1))));
   const work = b.townId ? g.towns[b.townId].work : 0;
-  const rate = clamp(
+  const rate = Math.max(rosterFloor(g), clamp(
     c.base + (b.policy === 'capture' ? c.policyBonus : 0) + majority * c.majorityMax
     + work * c.workCoef + (meta.soul[id] ?? 0) * c.soulCoef + meta.alloc.cap * c.allocCoef
     + captureTechniqueBonus(g, b) - h.stats.skill * c.enemySkillCoef,
     c.min, c.max,
-  );
+  ));
   if (rng.chance(rate)) {
     g.heroines[id] = {
       id, kind: 'prisoner', race: 'demon', boost: false, progress: 0,
@@ -678,12 +684,12 @@ function endBattle(
         if (h.kind !== 'enemy' || h.townId !== t.id || deployedInBattle(g, h.id)) continue;
         if (b.restingIds.includes(h.id)) {
           const c = BALANCE.capture;
-          const rate = !nextRefuge ? 1 : clamp(
+          const rate = !nextRefuge ? 1 : Math.max(rosterFloor(g), clamp(
             0.38 + (0.35 - hpRatio(h)) * 0.8 + (b.policy === 'capture' ? 0.1 : 0)
             + g.towns[t.id].work * c.workCoef + (meta.soul[h.id] ?? 0) * c.soulCoef
             + meta.alloc.cap * c.allocCoef + captureTechniqueBonus(g, b) - h.stats.skill * c.enemySkillCoef,
             0.1, 0.9,
-          );
+          ));
           if (rng.chance(rate)) {
             g.heroines[h.id] = {
               id: h.id, kind: 'prisoner', race: 'demon', boost: false, progress: 0,

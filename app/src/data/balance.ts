@@ -33,6 +33,8 @@ export const BALANCE = {
     base: 0.28, policyBonus: 0.18, majorityMax: 0.18, workCoef: 0.12,
     soulCoef: 0.05, allocCoef: 0.03, enemySkillCoef: 0.006, min: 0.05, max: 0.95,
     techniqueMain: 0.009, techniqueSub: 0.0035, techniqueMax: 0.3,
+    // 味方＋捕虜が少ない序盤は捕縛率に下限がかかる（0人で100%、1人ごとに25pt下がる）
+    rosterFloorStep: 0.25,
   },
   allyDeathChance: 0.12,
   raid: { firstAt: 200 },
